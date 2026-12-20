@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use game_toolkit::prelude::{
-    Color, Context, DirectionalLight, Environment, Lights, MaterialDesc, MaterialId, MeshId,
+    Color, Context, DirectionalLight, Environment, Fog, Lights, MaterialDesc, MaterialId, MeshId,
     MeshInstance, MeshVertex, Painter, PointLight, TextureFilter, TextureId, TextureWrap,
     TonemapCurve, transform,
 };
@@ -174,7 +174,7 @@ impl ModelScene {
     /// Advance the clock by `dt` seconds, and the spin when auto-rotating.
     pub fn tick(&mut self, dt: f32, view: &ModelView) {
         self.clock += dt;
-        if view.auto_rotate && view.shape != Shape::Plane {
+        if view.auto_rotate {
             self.spin += 0.25 * dt;
         }
     }
@@ -183,7 +183,7 @@ impl ModelScene {
     /// painter is made.
     pub fn prepare_frame(&mut self, ctx: &mut Context, scene: &SceneParams<'_>) {
         aim_camera(ctx, self, scene);
-        ctx.gfx.lights = lights(self.clock, scene.view.moving_light);
+        ctx.gfx.lights = lights(self.clock, scene.view, self.yaw);
         self.triplanar_repeat =
             (scene.view.projection == Projection::Triplanar).then_some(scene.view.repeat.max(0.01));
         if self.textures.is_some() {
@@ -289,30 +289,62 @@ fn aim_camera(ctx: &mut Context, scene_state: &ModelScene, scene: &SceneParams<'
     camera.shift = [-ndc_x * tan * aspect, -ndc_y * tan];
 }
 
-/// A warm sun, a cool lamp circling the model, and the sky for reflections.
-fn lights(time: f32, moving_light: bool) -> Lights {
-    let angle = if moving_light { time * 0.7 } else { 0.8 };
+/// A warm sun, a slightly cool lamp circling the model, and the sky for reflections.
+///
+/// Over the ground plane the sun stands low to the side of the camera (`yaw` is the
+/// camera's), so it rakes across the relief without glaring off it towards the viewer, and
+/// fog hides where the plane ends. With `moving_light`, it sweeps back and forth.
+fn lights(time: f32, view: &ModelView, yaw: f32) -> Lights {
+    let ground = view.shape == Shape::Plane;
+    let angle = if view.moving_light { time * 0.7 } else { 0.8 };
     let (s, c) = angle.sin_cos();
+    // High and wide, so it rakes across the surface and models the relief; a low lamp near
+    // the camera floods it flat and reads as plastic.
+    let (lamp_radius, lamp_height) = if ground { (3.0, 0.6) } else { (2.6, 1.8) };
     Lights {
         ambient: Color::hex(0x9a_a8_c0),
         ambient_intensity: 0.25,
         directional: Some(DirectionalLight {
-            direction: [-0.4, 0.75, 0.5],
+            direction: if ground {
+                ground_sun(time, view.moving_light, yaw)
+            } else {
+                [-0.4, 0.75, 0.5]
+            },
             color: Color::hex(0xff_f0_dc),
             intensity: 1.6,
             shadow: None,
         }),
         points: vec![PointLight {
-            position: [2.2 * s, 0.9, 2.2 * c],
-            color: Color::hex(0x9c_c8_ff),
-            intensity: 9.0,
-            range: 6.0,
+            position: [lamp_radius * s, lamp_height, lamp_radius * c],
+            color: Color::hex(0xd6_e2_f5),
+            intensity: 4.0,
+            range: 8.0,
             shadow: None,
             cone: None,
         }],
+        fog: ground.then_some(Fog {
+            color: Color::hex(0x0E_10_14),
+            density: 0.035,
+            height: None,
+        }),
         environment: Some(Environment::sky().with_intensity(0.6)),
         ..Default::default()
     }
+}
+
+/// Direction towards the sun over the ground plane: 20° up, square to the side of the camera
+/// at `yaw` and a little in front, swinging ±23° around that when `moving`.
+fn ground_sun(time: f32, moving: bool, yaw: f32) -> [f32; 3] {
+    let swing = if moving {
+        0.7 * (time * 0.4).sin()
+    } else {
+        0.0
+    };
+    let azimuth = yaw + 0.55 * std::f32::consts::PI + swing;
+    let elevation = 0.35_f32;
+    let (sa, ca) = azimuth.sin_cos();
+    let (se, ce) = elevation.sin_cos();
+    [ce * sa, se, ce * ca]
 }
 
 /// Move each vertex along its normal by the height at its UV (bilinear, wrapped), centred so

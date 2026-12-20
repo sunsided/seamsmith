@@ -80,12 +80,12 @@ fn torus() -> Geometry {
     })
 }
 
-/// Open cylinder of radius 0.6 and height 1.6, the texture around once and up once (scaled
-/// to keep texels square).
+/// Open cylinder of radius 0.6 and height 4, the texture around once and up as often as
+/// keeps texels square: a trunk section whose open ends lie outside the default view.
 fn cylinder() -> Geometry {
-    let (radius, height) = (0.6_f32, 1.6_f32);
+    let (radius, height) = (0.6_f32, 4.0_f32);
     let vertical = height / (TAU * radius);
-    grid(DETAIL, DETAIL / 4, |u, v| {
+    grid(DETAIL, DETAIL / 2, |u, v| {
         let (s, c) = (u * TAU).sin_cos();
         Vertex {
             pos: [radius * s, height * (0.5 - v), radius * c],
@@ -95,13 +95,14 @@ fn cylinder() -> Geometry {
     })
 }
 
-/// Ground plane of 12 × 12 units at `y = -1`, the texture repeating 6 times.
+/// Ground plane of 60 × 60 units at `y = -1`, one tile per 2 units like a cube face: wide
+/// enough that fog, not its edge, ends it.
 fn plane() -> Geometry {
-    let half = 6.0;
-    grid(DETAIL / 2, DETAIL / 2, |u, v| Vertex {
+    let half = 30.0;
+    grid(DETAIL, DETAIL, |u, v| Vertex {
         pos: [(u - 0.5) * 2.0 * half, -1.0, (v - 0.5) * 2.0 * half],
         normal: [0.0, 1.0, 0.0],
-        uv: [u * 6.0, v * 6.0],
+        uv: [u * half, v * half],
     })
 }
 
