@@ -242,11 +242,13 @@ impl Image {
         Ok(())
     }
 
-    /// The image at half the size in each axis (rounded up), averaging 2×2 blocks in linear
-    /// light: the next level of a mip chain. Odd edges repeat their last pixel.
+    /// The image at half the size in each axis (rounded down, at least 1), averaging 2×2
+    /// blocks in linear light: the next level of a mip chain. The sizes match the GPU's
+    /// `max(1, size >> level)` rule, so a chain uploads as-is; an odd last row or column is
+    /// left out.
     #[must_use]
     pub fn half(&self) -> Self {
-        let (w, h) = (self.width.div_ceil(2), self.height.div_ceil(2));
+        let (w, h) = ((self.width / 2).max(1), (self.height / 2).max(1));
         Self::from_fn(w, h, |x, y| {
             let at = |dx: usize, dy: usize| {
                 self.get(
@@ -378,6 +380,21 @@ mod tests {
         let img = Image::from_fn(3, 2, |x, y| [to_f32(x), to_f32(y), 0.0, 1.0]);
         assert_eq!(img.get_wrapped(-1, -1), img.get(2, 1));
         assert_eq!(img.get_wrapped(4, 3), img.get(1, 1));
+    }
+
+    /// Halving follows the GPU's mip sizes: 768 wide gives 10 levels, not 11.
+    #[test]
+    fn half_matches_gpu_mip_sizes() {
+        let mut img = Image::new(768, 5, [0.0; 4]);
+        let mut levels = 1;
+        while img.width() > 1 || img.height() > 1 {
+            img = img.half();
+            levels += 1;
+            assert_eq!(img.width(), (768 >> (levels - 1)).max(1));
+            assert_eq!(img.height(), (5 >> (levels - 1)).max(1));
+        }
+
+        assert_eq!(levels, 10);
     }
 
     /// Every 8-bit sRGB code survives decode to linear and encode back.
