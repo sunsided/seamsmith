@@ -1,7 +1,8 @@
 //! The op graph: nodes running [`Op`]s on the outputs of other nodes, and a caching evaluator.
 //!
-//! The graph is a DAG in general (the node editor will build arbitrary ones). The stack UI of
-//! v1 edits a single chain from a source to [`Graph::output`] through the `chain_*` methods.
+//! The graph is a DAG. The node editor edits it freely ([`Graph::connect`],
+//! [`Graph::disconnect`], [`Graph::remove`]); the step stack edits the single chain from
+//! [`Graph::output`] back through first inputs with the `chain_*` methods.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -35,14 +36,25 @@ pub struct Node {
     pub id: NodeId,
     /// What the node computes.
     pub op: Op,
-    /// Producers of the op's inputs, one per [`Op::arity`].
+    /// Producers of the op's inputs, one slot per [`Op::arity`]; `None` is unconnected.
     #[nova(default = "[]")]
     #[serde(default)]
-    pub inputs: Vec<NodeId>,
+    pub inputs: Vec<Option<NodeId>>,
     /// Pass the first input through unchanged instead of running the op.
     #[nova(default = "false")]
     #[serde(default)]
     pub bypass: bool,
+    /// Where the node editor shows the node, in its canvas units; `None` until placed.
+    #[serde(default)]
+    pub position: Option<[f32; 2]>,
+}
+
+impl Node {
+    /// The producer of the first input, if connected.
+    #[must_use]
+    pub fn first_input(&self) -> Option<NodeId> {
+        self.inputs.first().copied().flatten()
+    }
 }
 
 /// A set of nodes plus the one whose result is the document's output.
@@ -73,6 +85,9 @@ pub enum EvalError {
     /// A node's input count differs from its op's arity.
     #[error("node {0:?} has the wrong number of inputs")]
     Arity(NodeId),
+    /// An input slot of the node is not connected.
+    #[error("{0} has an unconnected input")]
+    Unconnected(&'static str),
     /// The graph loops back on itself.
     #[error("the graph contains a cycle through {0:?}")]
     Cycle(NodeId),
@@ -88,15 +103,19 @@ impl Graph {
         graph
     }
 
-    /// Add a node and return its id.
+    /// Add a node fed by `inputs` and return its id. Missing trailing slots are padded with
+    /// `None` up to the op's arity.
     pub fn add(&mut self, op: Op, inputs: Vec<NodeId>) -> NodeId {
         let id = NodeId(self.next_id);
         self.next_id += 1;
+        let mut slots: Vec<Option<NodeId>> = inputs.into_iter().map(Some).collect();
+        slots.resize(op.arity().max(slots.len()), None);
         self.nodes.push(Node {
             id,
             op,
-            inputs,
+            inputs: slots,
             bypass: false,
+            position: None,
         });
         id
     }
@@ -112,6 +131,69 @@ impl Graph {
         self.nodes.iter_mut().find(|n| n.id == id)
     }
 
+    /// Feed input `slot` of `to` from `from`. Refused (returning `false`) for unknown nodes or
+    /// slots, and when it would close a cycle.
+    pub fn connect(&mut self, from: NodeId, to: NodeId, slot: usize) -> bool {
+        if self.get(from).is_none() || self.depends_on(from, to) {
+            return false;
+        }
+
+        let Some(input) = self.get_mut(to).and_then(|n| n.inputs.get_mut(slot)) else {
+            return false;
+        };
+
+        *input = Some(from);
+        true
+    }
+
+    /// Leave input `slot` of `to` unconnected.
+    pub fn disconnect(&mut self, to: NodeId, slot: usize) {
+        if let Some(input) = self.get_mut(to).and_then(|n| n.inputs.get_mut(slot)) {
+            *input = None;
+        }
+    }
+
+    /// Delete node `id`, unwiring every input it fed. If it was the output, its first input
+    /// becomes the output.
+    pub fn remove(&mut self, id: NodeId) {
+        let upstream = self.get(id).and_then(Node::first_input);
+        self.nodes.retain(|n| n.id != id);
+        for input in self.nodes.iter_mut().flat_map(|n| n.inputs.iter_mut()) {
+            if *input == Some(id) {
+                *input = None;
+            }
+        }
+
+        if self.output == Some(id) {
+            self.output = upstream;
+        }
+    }
+
+    /// Whether `node` (transitively) reads from `ancestor`, or is it.
+    #[must_use]
+    pub fn depends_on(&self, node: NodeId, ancestor: NodeId) -> bool {
+        let mut stack = vec![node];
+        let mut seen = Vec::new();
+        while let Some(id) = stack.pop() {
+            if id == ancestor {
+                return true;
+            }
+
+            if seen.contains(&id) {
+                continue;
+            }
+
+            seen.push(id);
+            stack.extend(
+                self.get(id)
+                    .into_iter()
+                    .flat_map(|n| n.inputs.iter().flatten()),
+            );
+        }
+
+        false
+    }
+
     /// The chain from the output back through first inputs, listed source first.
     #[must_use]
     pub fn chain(&self) -> Vec<NodeId> {
@@ -123,45 +205,56 @@ impl Graph {
             }
 
             chain.push(id);
-            cursor = self.get(id).and_then(|n| n.inputs.first().copied());
+            cursor = self.get(id).and_then(Node::first_input);
         }
 
         chain.reverse();
         chain
     }
 
-    /// Insert `op` right after `after` in the chain: it takes `after`'s output, and everything
-    /// that consumed `after` (including the graph output) consumes the new node instead.
+    /// Insert `op` right after `after`: it takes `after`'s output in its first slot, and
+    /// everything that consumed `after` (including the graph output) consumes the new node.
     pub fn chain_insert_after(&mut self, after: NodeId, op: Op) -> NodeId {
         let id = self.add(op, vec![after]);
         self.redirect(after, id, Some(id));
         id
     }
 
-    /// Remove `id` from the chain, wiring its consumers to its first input. Nodes without an
-    /// input (sources) are kept; returns whether the node was removed.
+    /// Remove `id` from the chain, wiring its consumers to its first input. Nodes without a
+    /// connected first input (sources) are kept; returns whether the node was removed.
     pub fn chain_remove(&mut self, id: NodeId) -> bool {
-        let Some(upstream) = self.get(id).and_then(|n| n.inputs.first().copied()) else {
+        let Some(upstream) = self.get(id).and_then(Node::first_input) else {
             return false;
         };
 
         self.redirect(id, upstream, None);
         self.nodes.retain(|n| n.id != id);
+        for input in self.nodes.iter_mut().flat_map(|n| n.inputs.iter_mut()) {
+            if *input == Some(id) {
+                *input = None;
+            }
+        }
+
         true
     }
 
-    /// Swap the ops (and bypass flags) of two nodes, keeping the wiring: moves a step up or
-    /// down the chain.
-    pub fn swap_ops(&mut self, a: NodeId, b: NodeId) {
+    /// Swap the ops (and bypass flags) of two nodes of equal arity, keeping the wiring: moves
+    /// a step up or down the chain. Returns whether they were swapped.
+    pub fn swap_ops(&mut self, a: NodeId, b: NodeId) -> bool {
         let (Some(ia), Some(ib)) = (self.index(a), self.index(b)) else {
-            return;
+            return false;
         };
+
+        if self.nodes[ia].op.arity() != self.nodes[ib].op.arity() {
+            return false;
+        }
 
         let (op_a, bypass_a) = (self.nodes[ia].op.clone(), self.nodes[ia].bypass);
         self.nodes[ia].op = self.nodes[ib].op.clone();
         self.nodes[ia].bypass = self.nodes[ib].bypass;
         self.nodes[ib].op = op_a;
         self.nodes[ib].bypass = bypass_a;
+        true
     }
 
     /// Position of node `id` in [`Graph::nodes`].
@@ -173,8 +266,8 @@ impl Graph {
     fn redirect(&mut self, from: NodeId, to: NodeId, skip: Option<NodeId>) {
         for node in self.nodes.iter_mut().filter(|n| Some(n.id) != skip) {
             for input in &mut node.inputs {
-                if *input == from {
-                    *input = to;
+                if *input == Some(from) {
+                    *input = Some(to);
                 }
             }
         }
@@ -207,8 +300,9 @@ impl Evaluator {
     /// # Errors
     ///
     /// [`EvalError::MissingNode`] for dangling ids, [`EvalError::MissingSource`] for source
-    /// slots past `sources`, [`EvalError::Arity`] for miswired nodes, and
-    /// [`EvalError::Cycle`] if the graph loops.
+    /// slots past `sources`, [`EvalError::Arity`] for miswired nodes,
+    /// [`EvalError::Unconnected`] for open input slots, and [`EvalError::Cycle`] if the graph
+    /// loops.
     pub fn eval(
         &mut self,
         graph: &Graph,
@@ -245,11 +339,7 @@ impl Evaluator {
         }
 
         visiting.push(id);
-        let inputs = node
-            .inputs
-            .iter()
-            .map(|&input| self.eval_node(graph, input, sources, visiting))
-            .collect::<Result<Vec<_>, _>>()?;
+        let inputs = self.eval_inputs(graph, node, sources, visiting)?;
         visiting.pop();
 
         let key = node_key(node, &inputs);
@@ -262,6 +352,25 @@ impl Evaluator {
         let image = run(node, &inputs);
         self.cache.insert(id, (key, Arc::clone(&image)));
         Ok((key, image))
+    }
+
+    /// Evaluate the inputs `node` needs: only the first when bypassed.
+    fn eval_inputs(
+        &mut self,
+        graph: &Graph,
+        node: &Node,
+        sources: &[Source],
+        visiting: &mut Vec<NodeId>,
+    ) -> Result<Vec<(u64, Arc<Image>)>, EvalError> {
+        let needed = if node.bypass { 1 } else { node.inputs.len() };
+        node.inputs
+            .iter()
+            .take(needed)
+            .map(|input| {
+                let input = input.ok_or(EvalError::Unconnected(node.op.label()))?;
+                self.eval_node(graph, input, sources, visiting)
+            })
+            .collect()
     }
 }
 
@@ -290,10 +399,10 @@ fn node_key(node: &Node, inputs: &[(u64, Arc<Image>)]) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    //! Chain editing and cached evaluation.
+    //! Chain editing, free editing and cached evaluation.
 
     use super::*;
-    use crate::ops::Offset;
+    use crate::ops::{Mix, Offset};
     use crate::testing::photo_like;
 
     /// One 32×32 source with revision 1.
@@ -317,6 +426,27 @@ mod tests {
         assert!(!graph.chain_remove(src));
     }
 
+    /// Connections that would loop are refused; removal unwires consumers.
+    #[test]
+    fn free_editing() {
+        let mut graph = Graph::with_source(0);
+        let src = graph.output.unwrap();
+        let a = graph.add(Op::Offset(Offset::default()), vec![src]);
+        let mix = graph.add(Op::Mix(Mix::default()), vec![src]);
+        assert!(graph.connect(a, mix, 1));
+        assert!(!graph.connect(mix, a, 0), "cycle");
+        assert!(!graph.connect(a, mix, 2), "no such slot");
+
+        graph.output = Some(mix);
+        graph.remove(a);
+        assert_eq!(graph.get(mix).unwrap().inputs, vec![Some(src), None]);
+        let err = Evaluator::default().eval(&graph, mix, &sources());
+        assert_eq!(err, Err(EvalError::Unconnected("Mix")));
+
+        graph.remove(mix);
+        assert_eq!(graph.output, Some(src));
+    }
+
     /// Unchanged nodes come from the cache; a param change recomputes.
     #[test]
     fn caching() {
@@ -333,12 +463,12 @@ mod tests {
         assert!(!Arc::ptr_eq(&first, &changed));
     }
 
-    /// Bypass passes the input through.
+    /// Bypass passes the first input through, even with other slots open.
     #[test]
     fn bypass() {
         let mut graph = Graph::with_source(0);
         let src = graph.output.unwrap();
-        let a = graph.chain_insert_after(src, Op::Offset(Offset::default()));
+        let a = graph.chain_insert_after(src, Op::Mix(Mix::default()));
         graph.get_mut(a).unwrap().bypass = true;
         let out = Evaluator::default().eval(&graph, a, &sources()).unwrap();
         assert_eq!(*out, *sources()[0].image);

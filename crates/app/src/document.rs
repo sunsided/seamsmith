@@ -44,7 +44,8 @@ impl Default for Document {
 
 impl Document {
     /// Load `path` as source 0. A first image gets a fresh one-node graph; later ones replace
-    /// the source and keep the pipeline, so one setup can be tried on many photos.
+    /// source 0 and keep the graph and other sources, so one setup can be tried on many
+    /// photos.
     ///
     /// # Errors
     ///
@@ -56,13 +57,42 @@ impl Document {
         if self.sources.is_empty() || self.project.graph.nodes.is_empty() {
             self.project.graph = Graph::with_source(0);
             self.selected = self.project.graph.output;
+            self.sources.clear();
+            self.source_paths.clear();
+            self.project.sources.clear();
         }
 
-        self.sources = vec![source];
-        self.source_paths = vec![path.to_path_buf()];
-        self.project.sources = vec![path.to_string_lossy().into_owned()];
+        let entry = path.to_string_lossy().into_owned();
+        if self.sources.is_empty() {
+            self.sources.push(source);
+            self.source_paths.push(path.to_path_buf());
+            self.project.sources.push(entry);
+        } else {
+            self.sources[0] = source;
+            self.source_paths[0] = path.to_path_buf();
+            self.project.sources[0] = entry;
+        }
+
         self.touch();
         Ok(())
+    }
+
+    /// Load `path` as an additional source and return its slot, for a new source node.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the image cannot be read or decoded.
+    pub fn add_source(&mut self, path: &Path) -> Result<u32> {
+        let image = Image::load(path).with_context(|| format!("loading {}", path.display()))?;
+        let source = self.make_source(image);
+        let slot = u32::try_from(self.sources.len()).context("too many sources")?;
+        self.sources.push(source);
+        self.source_paths.push(path.to_path_buf());
+        self.project
+            .sources
+            .push(path.to_string_lossy().into_owned());
+        self.touch();
+        Ok(slot)
     }
 
     /// Load the project at `path` and its sources.

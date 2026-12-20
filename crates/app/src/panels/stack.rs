@@ -70,39 +70,42 @@ fn step_card(ui: &mut egui::Ui, doc: &Document, id: NodeId, cx: &CardContext) ->
     let node = doc.project.graph.get(id)?;
     let mut edit = None;
 
-    let response = card(cx.selected).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            let number = RichText::new(format!("{}", cx.position))
-                .monospace()
-                .color(theme::ACCENT);
-            ui.label(number);
-            let title = RichText::new(node.op.label()).strong();
-            ui.label(if node.bypass {
-                title.strikethrough().color(theme::MUTED)
-            } else {
-                title
-            });
-
-            if cx.position > 0 {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    edit = step_buttons(ui, id, node.bypass, cx);
+    // The card senses clicks as a container: egui gives the buttons inside precedence. A
+    // separate `ui.interact` over the card's rect after drawing would sit on top of them and
+    // swallow their clicks.
+    let sensing = egui::UiBuilder::new()
+        .id_salt(("card", id))
+        .sense(Sense::click());
+    let response = ui.scope_builder(sensing, |ui| {
+        card(cx.selected).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let number = RichText::new(format!("{}", cx.position))
+                    .monospace()
+                    .color(theme::ACCENT);
+                ui.label(number);
+                let title = RichText::new(node.op.label()).strong();
+                ui.label(if node.bypass {
+                    title.strikethrough().color(theme::MUTED)
+                } else {
+                    title
                 });
-            }
-        });
-        ui.label(
-            RichText::new(subtitle(doc, &node.op))
-                .small()
-                .color(theme::MUTED),
-        );
+
+                if cx.position > 0 {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        edit = step_buttons(ui, id, node.bypass, cx);
+                    });
+                }
+            });
+            ui.label(
+                RichText::new(subtitle(doc, &node.op))
+                    .small()
+                    .color(theme::MUTED),
+            );
+        })
     });
 
-    let click = ui.interact(
-        response.response.rect,
-        ui.scope_id().with(("card", id)),
-        Sense::click(),
-    );
-    edit.or(click.clicked().then_some(Edit::Select(id)))
+    edit.or(response.response.clicked().then_some(Edit::Select(id)))
 }
 
 /// The small icon buttons of a non-source card.
@@ -160,8 +163,8 @@ fn subtitle(doc: &Document, op: &Op) -> String {
 
 /// The "add step" button with the op catalogue.
 fn add_menu(ui: &mut egui::Ui, doc: &mut Document) {
-    ui.menu_button(RichText::new("＋  Add step").color(theme::ACCENT), |ui| {
-        for op in Op::catalogue() {
+    ui.menu_button(RichText::new("➕  Add step").color(theme::ACCENT), |ui| {
+        for op in Op::chainable() {
             let response = ui.button(op.label()).on_hover_text(op.description());
             if response.clicked() {
                 doc.add_step(op);
@@ -188,14 +191,16 @@ fn apply(doc: &mut Document, chain: &[NodeId], edit: Edit) {
             }
         }
         Edit::MoveUp(id) => {
-            if let Some(p) = position(id).filter(|&p| p > 1) {
-                graph.swap_ops(id, chain[p - 1]);
+            if let Some(p) = position(id).filter(|&p| p > 1)
+                && graph.swap_ops(id, chain[p - 1])
+            {
                 doc.selected = Some(chain[p - 1]);
             }
         }
         Edit::MoveDown(id) => {
-            if let Some(p) = position(id).filter(|&p| p + 1 < chain.len()) {
-                graph.swap_ops(id, chain[p + 1]);
+            if let Some(p) = position(id).filter(|&p| p + 1 < chain.len())
+                && graph.swap_ops(id, chain[p + 1])
+            {
                 doc.selected = Some(chain[p + 1]);
             }
         }

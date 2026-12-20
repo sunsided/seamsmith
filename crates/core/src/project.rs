@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::graph::Graph;
+use crate::material::MaterialSettings;
 
 /// Comment block written at the top of every project file.
 const HEADER: &str = "# seamsmith project\n";
@@ -23,29 +24,96 @@ pub struct Project {
     /// How the preview was set up.
     #[serde(default)]
     pub view: View,
+    /// How the material maps of the 3D preview and export are derived.
+    #[serde(default)]
+    pub material: MaterialSettings,
+}
+
+/// What the centre of the editor shows.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, novafile::NovaSchema,
+)]
+pub enum PreviewMode {
+    /// The texture repeated in a flat grid.
+    #[default]
+    Tiled,
+    /// The texture through the stochastic tiling shader.
+    Stochastic,
+    /// The texture as a lit material on a 3D model.
+    Model,
+}
+
+/// The model of the 3D preview.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, novafile::NovaSchema,
+)]
+pub enum Shape {
+    /// Latitude/longitude sphere: the texture wraps once around, pinching at the poles.
+    #[default]
+    UvSphere,
+    /// Inflated cube: six undistorted-ish faces, no poles, seams where faces meet.
+    CubeSphere,
+    /// A cube with the texture on every face.
+    Cube,
+    /// A torus: the texture wraps continuously in both directions.
+    Torus,
+    /// A cylinder: wraps around, open top and bottom.
+    Cylinder,
+    /// A large ground plane seen at a slant: tiling and mip behaviour in the distance.
+    Plane,
+}
+
+/// Settings of the 3D preview.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, novafile::NovaSchema)]
+#[serde(default)]
+pub struct ModelView {
+    /// The model.
+    pub shape: Shape,
+    /// Texture repetitions across each UV axis of the model.
+    #[nova(default = "1.0")]
+    pub repeat: f32,
+    /// Spin the model slowly.
+    #[nova(default = "true")]
+    pub auto_rotate: bool,
+    /// Circle a point light around the model, to bring out bumps and highlights.
+    #[nova(default = "true")]
+    pub moving_light: bool,
+}
+
+impl Default for ModelView {
+    fn default() -> Self {
+        Self {
+            shape: Shape::default(),
+            repeat: 1.0,
+            auto_rotate: true,
+            moving_light: true,
+        }
+    }
 }
 
 /// Preview settings saved with the project.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, novafile::NovaSchema)]
 #[serde(default)]
 pub struct View {
-    /// Repetitions per axis in the 2D preview, `1..=8`.
+    /// What the centre shows.
+    pub mode: PreviewMode,
+    /// Repetitions per axis in the tiled preview, `1..=8`.
     #[nova(default = "3")]
     pub tiles: u32,
-    /// Show the stochastic shader instead of plain repetition.
-    #[nova(default = "false")]
-    pub stochastic: bool,
-    /// Texture repetitions across the stochastic preview plane.
+    /// Texture repetitions across the stochastic preview's height.
     #[nova(default = "6.0")]
     pub stochastic_scale: f32,
+    /// The 3D preview.
+    pub model: ModelView,
 }
 
 impl Default for View {
     fn default() -> Self {
         Self {
+            mode: PreviewMode::default(),
             tiles: 3,
-            stochastic: false,
             stochastic_scale: 6.0,
+            model: ModelView::default(),
         }
     }
 }
@@ -155,9 +223,19 @@ mod tests {
             sources: vec!["bark.jpg".into()],
             graph,
             view: View {
+                mode: PreviewMode::Model,
                 tiles: 2,
-                stochastic: true,
                 stochastic_scale: 3.5,
+                model: ModelView {
+                    shape: Shape::Torus,
+                    repeat: 2.0,
+                    auto_rotate: false,
+                    moving_light: true,
+                },
+            },
+            material: MaterialSettings {
+                bump: 5.5,
+                ..MaterialSettings::default()
             },
         };
 

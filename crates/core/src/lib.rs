@@ -7,6 +7,7 @@
 
 pub mod graph;
 pub mod image;
+pub mod material;
 pub mod maxflow;
 pub mod metrics;
 pub mod ops;

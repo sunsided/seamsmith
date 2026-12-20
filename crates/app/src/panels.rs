@@ -4,6 +4,7 @@
 
 pub mod inspector;
 pub mod menu;
+pub mod nodes;
 pub mod preview;
 pub mod stack;
 pub mod status;
@@ -31,6 +32,10 @@ pub enum Action {
     ExportPng,
     /// Ask for a folder and export the stochastic bundle.
     ExportBundle,
+    /// Ask for a folder and export the derived material maps.
+    ExportMaps,
+    /// Ask for an image and add it as a source node at this node-editor position.
+    AddSourceDialog([f32; 2]),
 }
 
 /// A rounded card frame, highlighted with the accent when `selected`.

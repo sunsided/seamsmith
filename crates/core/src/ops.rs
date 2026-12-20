@@ -5,6 +5,7 @@
 
 pub mod blend;
 pub mod delight;
+pub mod mix;
 pub mod offset;
 pub mod quilt;
 pub mod seam_repair;
@@ -15,6 +16,7 @@ use crate::image::Image;
 
 pub use blend::EdgeBlend;
 pub use delight::Delight;
+pub use mix::Mix;
 pub use offset::Offset;
 pub use quilt::Quilt;
 pub use seam_repair::SeamRepair;
@@ -43,6 +45,8 @@ pub enum Op {
     Quilt(Quilt),
     /// Graph-cut repair of the wrap seams.
     SeamRepair(SeamRepair),
+    /// Weighted blend of two inputs.
+    Mix(Mix),
 }
 
 impl Op {
@@ -55,7 +59,17 @@ impl Op {
             Op::EdgeBlend(EdgeBlend::default()),
             Op::SeamRepair(SeamRepair::default()),
             Op::Quilt(Quilt::default()),
+            Op::Mix(Mix::default()),
         ]
+    }
+
+    /// The [`Op::catalogue`] entries with exactly one input: those the step stack can insert.
+    #[must_use]
+    pub fn chainable() -> Vec<Op> {
+        Self::catalogue()
+            .into_iter()
+            .filter(|op| op.arity() == 1)
+            .collect()
     }
 
     /// Human-readable name of the op kind.
@@ -68,6 +82,7 @@ impl Op {
             Op::EdgeBlend(_) => "Edge blend",
             Op::Quilt(_) => "Quilt",
             Op::SeamRepair(_) => "Graph-cut seams",
+            Op::Mix(_) => "Mix",
         }
     }
 
@@ -89,6 +104,7 @@ impl Op {
             Op::SeamRepair(_) => {
                 "Patch the offset seams with graph cuts. Keeps most of the photo intact."
             }
+            Op::Mix(_) => "Blend two inputs; the second is stretched to the first's size.",
         }
     }
 
@@ -97,6 +113,7 @@ impl Op {
     pub fn arity(&self) -> usize {
         match self {
             Op::Source(_) => 0,
+            Op::Mix(_) => 2,
             _ => 1,
         }
     }
@@ -122,6 +139,7 @@ impl Op {
             Op::EdgeBlend(op) => op.apply(inputs[0]),
             Op::Quilt(op) => op.apply(inputs[0]),
             Op::SeamRepair(op) => op.apply(inputs[0]),
+            Op::Mix(op) => op.apply(inputs[0], inputs[1]),
         }
     }
 }

@@ -3,6 +3,7 @@
 
 use game_toolkit::prelude::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use seamsmith_core::metrics::SeamScore;
+use seamsmith_core::project::PreviewMode;
 
 use crate::theme;
 
@@ -41,6 +42,20 @@ impl Default for Preview {
     }
 }
 
+/// What the panel reports back each frame.
+pub struct Navigation {
+    /// The panel in points.
+    pub rect: Rect,
+    /// Repeat count of the stochastic view after zooming.
+    pub stochastic_scale: f32,
+    /// Drag in points over the 3D view.
+    pub orbit: Vec2,
+    /// Multiplicative zoom over the 3D view; 1 for none.
+    pub zoom: f32,
+    /// Double-click: reset the view.
+    pub reset: bool,
+}
+
 /// Everything the panel needs to know besides its own state.
 pub struct Shown {
     /// Size of the shown image in pixels.
@@ -49,48 +64,78 @@ pub struct Shown {
     pub score: Option<SeamScore>,
     /// Repetitions per axis in tiled mode.
     pub tiles: u32,
-    /// Stochastic mode; `scale` is its repeat count, changed by zooming.
-    pub stochastic: Option<f32>,
+    /// What the panel shows.
+    pub mode: PreviewMode,
+    /// Repeat count of the stochastic view, changed by zooming.
+    pub stochastic_scale: f32,
     /// The last error, shown instead of the image.
     pub error: Option<String>,
 }
 
 impl Preview {
-    /// Draw the panel. Returns the panel rectangle (for the GPU view) and, in stochastic mode,
-    /// the new repeat count after zooming.
-    pub fn show(&mut self, ui: &mut egui::Ui, shown: &Shown) -> (Rect, Option<f32>) {
+    /// Draw the panel and report the rectangle and navigation for the GPU views.
+    pub fn show(&mut self, ui: &mut egui::Ui, shown: &Shown) -> Navigation {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let painter = ui.painter_at(rect);
-        let mut repeats = shown.stochastic;
+        let mut nav = Navigation {
+            rect,
+            stochastic_scale: shown.stochastic_scale,
+            orbit: Vec2::ZERO,
+            zoom: 1.0,
+            reset: response.double_clicked(),
+        };
 
         if let Some(error) = &shown.error {
             centred_text(&painter, rect, error, theme::BAD);
-        } else if let Some(repeats) = repeats.as_mut() {
-            self.navigate_stochastic(ui, &response, rect, repeats);
-        } else if let (Some(texture), Some(size)) = (&self.texture, shown.size) {
-            let texture = texture.id();
-            self.navigate_tiled(ui, &response, rect, size, shown.tiles);
-            self.paint_tiles(&painter, rect, texture, size, shown.tiles);
-        } else {
+        } else if shown.size.is_none() {
             centred_text(
                 &painter,
                 rect,
                 "Drop an image here, or press Ctrl+O",
                 theme::MUTED,
             );
+        } else {
+            match shown.mode {
+                PreviewMode::Stochastic => {
+                    self.navigate_stochastic(ui, &response, rect, &mut nav.stochastic_scale);
+                }
+                PreviewMode::Model => {
+                    nav.orbit = response.drag_delta();
+                    nav.zoom = scroll_zoom(ui, &response);
+                }
+                PreviewMode::Tiled => self.tiled(ui, &response, &painter, shown),
+            }
         }
 
-        if let Some(score) = shown.score {
+        if let Some(score) = shown.score.filter(|_| shown.error.is_none()) {
             badge(ui, rect, score);
         }
 
-        if response.double_clicked() {
+        if nav.reset {
             self.zoom = None;
             self.pan = Vec2::ZERO;
             self.stochastic_pan = [0.0, 0.0];
         }
 
-        (rect, repeats)
+        nav
+    }
+
+    /// Navigate and paint the tiled view.
+    fn tiled(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        painter: &egui::Painter,
+        shown: &Shown,
+    ) {
+        let (Some(texture), Some(size)) = (&self.texture, shown.size) else {
+            return;
+        };
+
+        let texture = texture.id();
+        let rect = response.rect;
+        self.navigate_tiled(ui, response, rect, size, shown.tiles);
+        self.paint_tiles(painter, rect, texture, size, shown.tiles);
     }
 
     /// Drag pans, scroll zooms around the pointer.

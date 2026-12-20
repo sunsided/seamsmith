@@ -2,7 +2,9 @@
 
 use game_toolkit::prelude::egui::{self, RichText};
 use seamsmith_core::Op;
-use seamsmith_core::ops::{Delight, EdgeBlend, Offset, Quilt, SeamRepair};
+use seamsmith_core::material::MaterialSettings;
+use seamsmith_core::ops::{Delight, EdgeBlend, Mix, Offset, Quilt, SeamRepair};
+use seamsmith_core::project::{ModelView, PreviewMode, Shape};
 
 use super::{card, section};
 use crate::document::Document;
@@ -16,8 +18,6 @@ pub struct PreviewSettings<'a> {
     pub show_seams: &'a mut bool,
     /// Split position of the before/after comparison, `None` when off.
     pub compare: &'a mut Option<f32>,
-    /// The stochastic mode is on.
-    pub stochastic: bool,
 }
 
 /// Draw the inspector for the shown node and the preview settings.
@@ -51,8 +51,24 @@ pub fn show(ui: &mut egui::Ui, doc: &mut Document, mut preview: PreviewSettings<
     }
 
     ui.add_space(8.0);
-    section(ui, "Preview");
-    preview_settings(ui, &mut preview);
+    match doc.project.view.mode {
+        PreviewMode::Model => {
+            section(ui, "Material");
+            if material(ui, &mut doc.project.material) {
+                doc.touch();
+            }
+
+            ui.add_space(8.0);
+            section(ui, "Model");
+            if model(ui, &mut doc.project.view.model) {
+                doc.dirty = true;
+            }
+        }
+        mode => {
+            section(ui, "Preview");
+            preview_settings(ui, &mut preview, mode == PreviewMode::Stochastic);
+        }
+    }
 }
 
 /// Parameter widgets of `op`; returns whether any changed.
@@ -73,6 +89,7 @@ fn params(ui: &mut egui::Ui, op: &mut Op) -> bool {
             Op::EdgeBlend(p) => edge_blend(ui, p),
             Op::Quilt(p) => quilt(ui, p),
             Op::SeamRepair(p) => seam_repair(ui, p),
+            Op::Mix(p) => mix(ui, p),
         })
         .inner
 }
@@ -218,10 +235,10 @@ fn seam_repair(ui: &mut egui::Ui, p: &mut SeamRepair) -> bool {
 }
 
 /// Preview toggles: seam lines, compare split, stochastic contrast.
-fn preview_settings(ui: &mut egui::Ui, preview: &mut PreviewSettings<'_>) {
+fn preview_settings(ui: &mut egui::Ui, preview: &mut PreviewSettings<'_>, stochastic: bool) {
     card(false).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        if preview.stochastic {
+        if stochastic {
             ui.add(egui::Slider::new(&mut *preview.contrast, 1.0..=8.0).text("blend sharpness"))
                 .on_hover_text(
                     "Higher keeps more of each sample, at the cost of visible cell edges",
@@ -239,4 +256,134 @@ fn preview_settings(ui: &mut egui::Ui, preview: &mut PreviewSettings<'_>) {
             ui.add(egui::Slider::new(split, 0.0..=1.0).text("split"));
         }
     });
+}
+
+/// Widgets for [`Mix`].
+fn mix(ui: &mut egui::Ui, p: &mut Mix) -> bool {
+    let f = row(
+        ui,
+        "Factor",
+        "Weight of input B",
+        egui::Slider::new(&mut p.factor, 0.0..=1.0),
+    );
+    let v = row(
+        ui,
+        "Keep contrast",
+        "Variance-preserving blend instead of a washed-out average",
+        egui::Checkbox::without_text(&mut p.preserve_variance),
+    );
+    f | v
+}
+
+/// Material map settings; returns whether any changed.
+fn material(ui: &mut egui::Ui, m: &mut MaterialSettings) -> bool {
+    card(false)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            egui::Grid::new("material")
+                .num_columns(2)
+                .spacing([10.0, 8.0])
+                .show(ui, |ui| {
+                    let mut changed = row(
+                        ui,
+                        "Bump",
+                        "Normal map strength",
+                        egui::Slider::new(&mut m.bump, 0.0..=20.0),
+                    );
+                    changed |= row(
+                        ui,
+                        "Invert height",
+                        "Treat dark as high",
+                        egui::Checkbox::without_text(&mut m.invert_height),
+                    );
+                    changed |= row(
+                        ui,
+                        "Rough (bright)",
+                        "Roughness of the brightest texels",
+                        egui::Slider::new(&mut m.roughness_bright, 0.0..=1.0),
+                    );
+                    changed |= row(
+                        ui,
+                        "Rough (dark)",
+                        "Roughness of the darkest texels",
+                        egui::Slider::new(&mut m.roughness_dark, 0.0..=1.0),
+                    );
+                    changed |= row(
+                        ui,
+                        "Metallic",
+                        "Metalness everywhere",
+                        egui::Slider::new(&mut m.metallic, 0.0..=1.0),
+                    );
+                    changed |= row(
+                        ui,
+                        "Occlusion",
+                        "How dark low areas get",
+                        egui::Slider::new(&mut m.occlusion, 0.0..=1.0),
+                    );
+                    changed |= row(
+                        ui,
+                        "Displacement",
+                        "Move vertices by the height, relative to the model size",
+                        egui::Slider::new(&mut m.displacement, 0.0..=0.3),
+                    );
+                    changed
+                })
+                .inner
+        })
+        .inner
+}
+
+/// Model settings; returns whether any changed.
+fn model(ui: &mut egui::Ui, view: &mut ModelView) -> bool {
+    card(false)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let before = view.clone();
+            let shapes = [
+                (
+                    Shape::UvSphere,
+                    "Sphere (UV)",
+                    "Latitude/longitude: watch the poles pinch",
+                ),
+                (
+                    Shape::CubeSphere,
+                    "Sphere (no poles)",
+                    "Inflated cube: even texel density, seams between faces",
+                ),
+                (Shape::Cube, "Cube", "The texture on each face"),
+                (
+                    Shape::Torus,
+                    "Torus",
+                    "Wraps continuously both ways: every seam shows",
+                ),
+                (Shape::Cylinder, "Cylinder", "Wraps around once"),
+                (
+                    Shape::Plane,
+                    "Ground plane",
+                    "Repetition and mipmaps towards the horizon",
+                ),
+            ];
+            egui::ComboBox::from_label("Shape")
+                .selected_text(
+                    shapes
+                        .iter()
+                        .find(|s| s.0 == view.shape)
+                        .map_or("", |s| s.1),
+                )
+                .show_ui(ui, |ui| {
+                    for (shape, label, tip) in shapes {
+                        ui.selectable_value(&mut view.shape, shape, label)
+                            .on_hover_text(tip);
+                    }
+                });
+            ui.checkbox(&mut view.auto_rotate, "Spin");
+            ui.checkbox(&mut view.moving_light, "Orbiting lamp");
+            ui.label(
+                RichText::new("Drag to orbit, scroll to zoom, double-click to reset.")
+                    .small()
+                    .color(theme::MUTED),
+            );
+            *view != before
+        })
+        .inner
 }

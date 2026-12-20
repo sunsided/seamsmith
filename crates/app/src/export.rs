@@ -74,3 +74,23 @@ pub fn bundle(dir: &Path, stem: &str, img: &Image, prepared: &Prepared) -> Resul
 fn write(path: &Path, text: &str) -> Result<()> {
     std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))
 }
+
+/// Write the derived material maps into `dir` as 16-bit data PNGs: `<stem>.height.png`,
+/// `<stem>.normal.png` (green up) and `<stem>.orm.png` (occlusion, roughness, metallic).
+///
+/// # Errors
+///
+/// Fails if any file cannot be written.
+pub fn material_maps(dir: &Path, stem: &str, maps: &seamsmith_core::material::Maps) -> Result<()> {
+    for (suffix, img) in [
+        ("height", &maps.height),
+        ("normal", &maps.normal),
+        ("orm", &maps.orm),
+    ] {
+        let path = dir.join(format!("{stem}.{suffix}.png"));
+        img.save_png_data(&path)
+            .with_context(|| format!("writing {}", path.display()))?;
+    }
+
+    Ok(())
+}

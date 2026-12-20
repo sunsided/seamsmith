@@ -1,18 +1,19 @@
 //! The top bar: file menu, title, and the preview mode toolbar.
 
 use game_toolkit::prelude::egui::{self, RichText};
-use seamsmith_core::project::View;
+use seamsmith_core::project::{PreviewMode, View};
 
 use super::Action;
 use crate::document::Document;
 use crate::theme;
 
-/// Draw the menu bar and toolbar, pushing file actions into `actions`. Returns whether the
-/// view settings changed.
+/// Draw the menu bar and toolbar, pushing file actions into `actions`. `show_graph` is the
+/// node editor's visibility. Returns the new view settings if they changed.
 pub fn show(
     ui: &mut egui::Ui,
     doc: &Document,
     recent: &[String],
+    show_graph: &mut bool,
     actions: &mut Vec<Action>,
 ) -> Option<View> {
     let mut view = doc.project.view.clone();
@@ -25,6 +26,9 @@ pub fn show(
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             toolbar(ui, &mut view);
+            ui.separator();
+            ui.toggle_value(show_graph, "🔀 Graph")
+                .on_hover_text("Show the node editor");
         });
     });
 
@@ -61,6 +65,12 @@ fn file_menu(ui: &mut egui::Ui, recent: &[String], actions: &mut Vec<Action>) {
             ui,
             ("Export stochastic bundle…", ""),
             Action::ExportBundle,
+            actions,
+        );
+        item(
+            ui,
+            ("Export material maps…", ""),
+            Action::ExportMaps,
             actions,
         );
     });
@@ -101,21 +111,33 @@ fn recent_menu(ui: &mut egui::Ui, recent: &[String], actions: &mut Vec<Action>) 
 
 /// Preview mode switch and its settings, laid out right to left.
 fn toolbar(ui: &mut egui::Ui, view: &mut View) {
-    if view.stochastic {
-        ui.add(
-            egui::Slider::new(&mut view.stochastic_scale, 1.0..=40.0)
-                .logarithmic(true)
-                .text("repeats"),
-        );
-    } else {
-        ui.add(egui::Slider::new(&mut view.tiles, 1..=8).text("tiles"));
+    match view.mode {
+        PreviewMode::Tiled => {
+            ui.add(egui::Slider::new(&mut view.tiles, 1..=8).text("tiles"));
+        }
+        PreviewMode::Stochastic => {
+            ui.add(
+                egui::Slider::new(&mut view.stochastic_scale, 1.0..=40.0)
+                    .logarithmic(true)
+                    .text("repeats"),
+            );
+        }
+        PreviewMode::Model => {
+            ui.add(
+                egui::Slider::new(&mut view.model.repeat, 0.25..=8.0)
+                    .logarithmic(true)
+                    .text("repeats"),
+            );
+        }
     }
 
     ui.separator();
-    ui.selectable_value(&mut view.stochastic, true, "Stochastic")
+    ui.selectable_value(&mut view.mode, PreviewMode::Model, "🌐 3D")
+        .on_hover_text("The texture as a lit material on a model, with bump and surface maps");
+    ui.selectable_value(&mut view.mode, PreviewMode::Stochastic, "🎲 Stochastic")
         .on_hover_text(
             "Histogram-preserving hex tiling on the GPU, as the exported shader samples it",
         );
-    ui.selectable_value(&mut view.stochastic, false, "Tiled")
+    ui.selectable_value(&mut view.mode, PreviewMode::Tiled, "▦ Tiled")
         .on_hover_text("Plain repetition: every seam and repeat shows");
 }

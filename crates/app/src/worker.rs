@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
+use seamsmith_core::material::{self, Maps, MaterialSettings};
 use seamsmith_core::metrics::{SeamScore, seam_score};
 use seamsmith_core::stochastic::{self, Prepared};
 use seamsmith_core::{Evaluator, Graph, Image, NodeId, Source};
@@ -25,6 +26,8 @@ pub struct Job {
     pub sources: Vec<Source>,
     /// Also prepare the stochastic textures of the result.
     pub stochastic: bool,
+    /// Also derive material maps of the result, with these settings.
+    pub material: Option<MaterialSettings>,
 }
 
 /// The result of one [`Job`].
@@ -37,6 +40,8 @@ pub struct Outcome {
     pub score: Option<SeamScore>,
     /// Stochastic textures, when the job asked for them.
     pub prepared: Option<Arc<Prepared>>,
+    /// Material maps, when the job asked for them.
+    pub maps: Option<Arc<Maps>>,
     /// Wall time the job took.
     pub elapsed: Duration,
 }
@@ -106,25 +111,32 @@ impl Worker {
 
 /// The worker thread's loop: evaluate the newest queued job until the UI hangs up.
 fn run(jobs: &Receiver<Job>, outcomes: &Sender<Outcome>) {
-    let mut evaluator = Evaluator::default();
-    let mut stochastic_cache: Option<(Arc<Image>, Arc<Prepared>)> = None;
+    let mut caches = Caches::default();
 
     while let Ok(first) = jobs.recv() {
         let job = jobs.try_iter().last().unwrap_or(first);
-        let outcome = evaluate(&mut evaluator, &mut stochastic_cache, &job);
+        let outcome = evaluate(&mut caches, &job);
         if outcomes.send(outcome).is_err() {
             return;
         }
     }
 }
 
+/// What the worker keeps between jobs.
+#[derive(Default)]
+struct Caches {
+    /// Node results.
+    evaluator: Evaluator,
+    /// Stochastic textures of the last image they were made for.
+    stochastic: Option<(Arc<Image>, Arc<Prepared>)>,
+    /// Material maps of the last image and settings they were made for.
+    maps: Option<(Arc<Image>, MaterialSettings, Arc<Maps>)>,
+}
+
 /// Run one job, turning op panics into errors so one bad op does not kill the worker.
-fn evaluate(
-    evaluator: &mut Evaluator,
-    cache: &mut Option<(Arc<Image>, Arc<Prepared>)>,
-    job: &Job,
-) -> Outcome {
+fn evaluate(caches: &mut Caches, job: &Job) -> Outcome {
     let started = Instant::now();
+    let evaluator = &mut caches.evaluator;
     let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
         evaluator
             .eval(&job.graph, job.node, &job.sources)
@@ -136,16 +148,20 @@ fn evaluate(
     });
 
     let score = result.as_ref().ok().map(|img| seam_score(img));
-    let prepared = match (&result, job.stochastic) {
-        (Ok(img), true) => Some(prepare_cached(cache, img)),
-        _ => None,
-    };
+    let image = result.as_ref().ok();
+    let prepared = image
+        .filter(|_| job.stochastic)
+        .map(|img| prepare_cached(&mut caches.stochastic, img));
+    let maps = image
+        .zip(job.material.as_ref())
+        .map(|(img, settings)| maps_cached(&mut caches.maps, img, settings));
 
     Outcome {
         generation: job.generation,
         image: result,
         score,
         prepared,
+        maps,
         elapsed: started.elapsed(),
     }
 }
@@ -164,4 +180,22 @@ fn prepare_cached(
     let prepared = Arc::new(stochastic::prepare(img));
     *cache = Some((Arc::clone(img), Arc::clone(&prepared)));
     prepared
+}
+
+/// Material maps of `img`, reusing the last ones for the same image and settings.
+fn maps_cached(
+    cache: &mut Option<(Arc<Image>, MaterialSettings, Arc<Maps>)>,
+    img: &Arc<Image>,
+    settings: &MaterialSettings,
+) -> Arc<Maps> {
+    if let Some((cached, cached_settings, maps)) = cache.as_ref()
+        && Arc::ptr_eq(cached, img)
+        && cached_settings == settings
+    {
+        return Arc::clone(maps);
+    }
+
+    let maps = Arc::new(material::derive(img, settings));
+    *cache = Some((Arc::clone(img), settings.clone(), Arc::clone(&maps)));
+    maps
 }

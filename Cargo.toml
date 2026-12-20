@@ -22,7 +22,12 @@ mod_module_files = "deny"
 
 [workspace.dependencies]
 seamsmith-core = { path = "crates/core" }
-game-toolkit = { version = "0.19.1", default-features = false, features = ["ui"] }
+# Tracks main: it carries renderer work (PBR, surface maps, scene views) newer than 0.19.1.
+# Cargo.lock pins the exact commit; `cargo update -p game-toolkit` moves it.
+game-toolkit = { git = "https://github.com/sunsided/game-toolkit", branch = "main", default-features = false, features = ["ui"] }
+# Same egui as game-toolkit, named here to switch the emoji and icon fonts on explicitly.
+egui = { version = "0.38", features = ["default_fonts", "monochrome_emoji_fonts"] }
+egui-snarl = { version = "0.13", features = ["serde"] }
 novafile = { version = "0.8.4", default-features = false, features = ["serde", "schema", "derive"] }
 serde = { version = "1", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp", "webp", "tiff"] }
@@ -34,3 +39,10 @@ anyhow = "1"
 opt-level = 3
 [profile.dev.package.seamsmith-core]
 opt-level = 3
+
+# egui-snarl 0.13 and egui-scale 0.7 still target egui 0.37. These revisions are upstream plus
+# a version bump to egui 0.38 and nothing else (zakarumych/egui-snarl#109 and its egui-scale
+# companion); drop both once upstream releases.
+[patch.crates-io]
+egui-snarl = { git = "https://github.com/dhyoprd/egui-snarl", rev = "4c8187331cdc0dd83e76694703d10d46fd63a162" }
+egui-scale = { git = "https://github.com/dhyoprd/egui-scale", rev = "4a3f38e18f6af507fbb807ba52634a295298fa54" }
