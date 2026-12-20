@@ -104,7 +104,8 @@ fn visuals() -> Visuals {
 
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0x26, 0x2B, 0x35));
     v.widgets.inactive.weak_bg_fill = CARD;
-    v.widgets.inactive.bg_fill = CARD;
+    // Checkbox boxes and slider rails: a step lighter than the cards they sit on.
+    v.widgets.inactive.bg_fill = Color32::from_rgb(0x2E, 0x34, 0x40);
     v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x28, 0x2D, 0x37);
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT.gamma_multiply(0.6));
     v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
