@@ -4,6 +4,8 @@
 
 A texture editor that makes photos tile, for textures sampled in shaders.
 
+![A mossy boulder material on a sphere in the 3D preview](docs/screenshots/model-boulder.jpg)
+
 - Tiling ops: offset, delighting, edge blend, toroidal quilting, graph-cut seam repair, mix.
 - Edit them as a stack or as a node graph.
 - Preview tiled, stochastically tiled (Heitz–Neyret, as the exported shader samples it), or
@@ -13,6 +15,10 @@ A texture editor that makes photos tile, for textures sampled in shaders.
 - Opening a colour file picks up its material maps by name (ambientCG and Poly Haven
   naming); every op moves the maps exactly like the colour.
 - Projects are saved as [novafile](https://crates.io/crates/novafile) `.nova` files.
+
+| Quilting in the node graph | Stochastic tiling | 3D preview |
+|---|---|---|
+| ![Quilt step with its node graph](docs/screenshots/quilt-graph.jpg) | ![River pebbles through the stochastic tiling shader](docs/screenshots/stochastic.jpg) | ![Medieval blocks on a cube](docs/screenshots/model-castle.jpg) |
 
 ## Run
 
@@ -31,9 +37,25 @@ up on a fitting model. Open them from **File → Examples**.
   (shipped metalness), a cobbled square.
 - `examples/coast/`: a dry boulder, a cliff face, rippled sand and river pebbles.
 
-Credits and licence are in each folder's `CREDITS.md`.
+Credits and licence are in each folder's `CREDITS.md`. The textures are stored with
+[Git LFS](https://git-lfs.com/): run `git lfs install` before cloning, or `git lfs pull`
+after, or they load as pointer files.
 
 ## Checks
 
 `task ci` checks formatting, lints and tests. `task tile -- photo.jpg out/` runs every op
 headless on one image.
+
+## License
+
+Licensed under any of, at your option:
+
+- [European Union Public Licence v. 1.2](LICENSE-EUPL-1.2) (`EUPL-1.2`)
+- [MIT License](LICENSE-MIT) (`MIT`)
+- [Apache License, Version 2.0](LICENSE-APACHE-2.0) (`Apache-2.0`)
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
+this work by you shall be licensed as above, without any additional terms or conditions.
+
+The example textures under `examples/` are CC0 1.0 and keep their own credits; see the
+`CREDITS.md` in each collection.
