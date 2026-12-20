@@ -6,7 +6,8 @@ A texture editor that makes photos tile, for textures sampled in shaders.
 
 ![A mossy boulder material on a sphere in the 3D preview](docs/screenshots/model-boulder.jpg)
 
-- Tiling ops: offset, delighting, edge blend, toroidal quilting, graph-cut seam repair, mix.
+- Tiling ops: offset, delighting, edge blend, toroidal quilting, graph-cut seam repair, and
+  mix, uniform or by height (moss in the gaps, sand between stones).
 - Edit them as a stack or as a node graph.
 - Preview tiled, stochastically tiled (Heitz–Neyret, as the exported shader samples it), or
   as a PBR material on a 3D model with derived height, normal and ORM maps, UV-mapped or
@@ -16,9 +17,9 @@ A texture editor that makes photos tile, for textures sampled in shaders.
   naming); every op moves the maps exactly like the colour.
 - Projects are saved as [novafile](https://crates.io/crates/novafile) `.nova` files.
 
-| Quilting in the node graph | Stochastic tiling | 3D preview |
+| Height blend in the node graph | Stochastic tiling | 3D preview |
 |---|---|---|
-| ![Quilt step with its node graph](docs/screenshots/quilt-graph.jpg) | ![River pebbles through the stochastic tiling shader](docs/screenshots/stochastic.jpg) | ![Medieval blocks on a cube](docs/screenshots/model-castle.jpg) |
+| ![Cobbles and moss blended by height, with their node graph](docs/screenshots/height-blend-graph.jpg) | ![River pebbles through the stochastic tiling shader](docs/screenshots/stochastic.jpg) | ![Medieval blocks on a cube](docs/screenshots/model-castle.jpg) |
 
 ## Run
 
@@ -28,7 +29,7 @@ task run -- photo.jpg
 
 ## Examples
 
-Twenty CC0 materials from Poly Haven and ambientCG, each with its maps and a project set
+Twenty-four example projects over CC0 materials from Poly Haven and ambientCG, each with its maps and a project set
 up on a fitting model. Open them from **File → Examples**.
 
 - `examples/forest/`: bark on trunks, mossy stone on a boulder and a wall, moss on a ring,
@@ -36,6 +37,9 @@ up on a fitting model. Open them from **File → Examples**.
 - `examples/village/`: a brick tower, stone and block walls, barn planks, a rusty pipe
   (shipped metalness), a cobbled square.
 - `examples/coast/`: a dry boulder, a cliff face, rippled sand and river pebbles.
+- `examples/graphs/`: node graphs over those textures: a cropped, non-tiling photo made
+  tileable (delight, seam repair, quilt), two barks quilted and mixed, and moss and sand
+  height-blended into cobbles and pebbles.
 
 Credits and licence are in each folder's `CREDITS.md`. The textures are stored with
 [Git LFS](https://git-lfs.com/): run `git lfs install` before cloning, or `git lfs pull`

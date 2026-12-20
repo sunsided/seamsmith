@@ -1,0 +1,45 @@
+# seamsmith project
+sources: [../../village/cobbled-square/cobblestone_floor_04_diff_1k.jpg, ../../forest/moss-ring/Moss002_1K-JPG_Color.jpg]
+graph:
+  nodes:
+    - id: 0
+      op: !Source
+        index: 0
+      inputs: []
+      bypass: false
+      position: [0.0, 0.0]
+    - id: 1
+      op: !Source
+        index: 1
+      inputs: []
+      bypass: false
+      position: [0.0, 110.0]
+    - id: 2
+      op: !Mix
+        factor: 0.4
+        preserve_variance: true
+        by_height: true
+        softness: 0.08
+      inputs: [0, 1]
+      bypass: false
+      position: [320.0, 50.0]
+  output: 2
+  next_id: 3
+view:
+  mode: !Model
+  tiles: 3
+  stochastic_scale: 6.0
+  model:
+    shape: !Plane
+    projection: !Uv
+    repeat: 0.35
+    auto_rotate: true
+    moving_light: true
+material:
+  invert_height: false
+  bump: 3.0
+  roughness_bright: 0.35
+  roughness_dark: 0.9
+  metallic: 0.0
+  occlusion: 1.0
+  displacement: 0.04
