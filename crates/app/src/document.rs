@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use seamsmith_core::project::{Project, relative_source, resolve_source};
-use seamsmith_core::{Graph, Image, NodeId, Op, Source};
+use seamsmith_core::{Graph, NodeId, Op, Source, Texture};
 
 /// The project being edited plus what the UI derives from it.
 pub struct Document {
@@ -51,8 +51,8 @@ impl Document {
     ///
     /// Fails if the image cannot be read or decoded.
     pub fn open_image(&mut self, path: &Path) -> Result<()> {
-        let image = Image::load(path).with_context(|| format!("loading {}", path.display()))?;
-        let source = self.make_source(image);
+        let texture = Texture::load(path).with_context(|| format!("loading {}", path.display()))?;
+        let source = self.make_source(texture);
 
         if self.sources.is_empty() || self.project.graph.nodes.is_empty() {
             self.project.graph = Graph::with_source(0);
@@ -83,8 +83,8 @@ impl Document {
     ///
     /// Fails if the image cannot be read or decoded.
     pub fn add_source(&mut self, path: &Path) -> Result<u32> {
-        let image = Image::load(path).with_context(|| format!("loading {}", path.display()))?;
-        let source = self.make_source(image);
+        let texture = Texture::load(path).with_context(|| format!("loading {}", path.display()))?;
+        let source = self.make_source(texture);
         let slot = u32::try_from(self.sources.len()).context("too many sources")?;
         self.sources.push(source);
         self.source_paths.push(path.to_path_buf());
@@ -109,9 +109,9 @@ impl Document {
             .collect();
         let mut sources = Vec::new();
         for p in &paths {
-            let image =
-                Image::load(p).with_context(|| format!("loading source {}", p.display()))?;
-            sources.push(self.make_source(image));
+            let texture =
+                Texture::load(p).with_context(|| format!("loading source {}", p.display()))?;
+            sources.push(self.make_source(texture));
         }
 
         self.selected = project.graph.output;
@@ -172,12 +172,12 @@ impl Document {
     }
 
     /// A [`Source`] for `image` with a fresh revision.
-    fn make_source(&mut self, image: Image) -> Source {
+    fn make_source(&mut self, texture: Texture) -> Source {
         let revision = self.next_source_revision;
         self.next_source_revision += 1;
         Source {
             revision,
-            image: Arc::new(image),
+            texture: Arc::new(texture),
         }
     }
 

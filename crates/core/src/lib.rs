@@ -16,7 +16,9 @@ pub mod rng;
 pub mod stochastic;
 #[cfg(test)]
 mod testing;
+pub mod texture;
 
 pub use graph::{Evaluator, Graph, Node, NodeId, Source};
 pub use image::{Image, Rgba};
 pub use ops::Op;
+pub use texture::{Channel, Texture};

@@ -1,5 +1,7 @@
 //! The top bar: file menu, title, and the preview mode toolbar.
 
+use std::path::{Path, PathBuf};
+
 use game_toolkit::prelude::egui::{self, RichText};
 use seamsmith_core::project::{PreviewMode, View};
 
@@ -51,6 +53,7 @@ fn file_menu(ui: &mut egui::Ui, recent: &[String], actions: &mut Vec<Action>) {
             actions,
         );
         ui.menu_button("Open recent", |ui| recent_menu(ui, recent, actions));
+        ui.menu_button("Examples", |ui| examples_menu(ui, actions));
         ui.separator();
         item(ui, ("Save project", "Ctrl+S"), Action::Save, actions);
         item(
@@ -90,6 +93,66 @@ fn item(
         actions.push(action);
         ui.close();
     }
+}
+
+/// The bundled example projects, grouped by collection.
+fn examples_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    let collections = examples();
+    if collections.is_empty() {
+        ui.label(RichText::new("No examples found").color(theme::MUTED));
+    }
+
+    for (collection, projects) in collections {
+        ui.label(RichText::new(collection).small().color(theme::MUTED));
+        for (name, path) in projects {
+            if ui.button(name).clicked() {
+                actions.push(Action::Open(path));
+                ui.close();
+            }
+        }
+    }
+}
+
+/// The example projects bundled with the repository: per collection folder (`forest`), the
+/// `<name>/<name>.nova` projects in it, sorted by name.
+fn examples() -> Vec<(String, Vec<(String, PathBuf)>)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut collections: Vec<(String, Vec<(String, PathBuf)>)> = sorted_dirs(&root)
+        .into_iter()
+        .map(|dir| {
+            let projects = sorted_dirs(&dir)
+                .into_iter()
+                .filter_map(|example| {
+                    let name = example.file_name()?.to_string_lossy().into_owned();
+                    let project = example.join(format!("{name}.nova"));
+                    project.is_file().then_some((name, project))
+                })
+                .collect();
+            (dir_name(&dir), projects)
+        })
+        .collect();
+    collections.retain(|(_, projects): &(String, Vec<_>)| !projects.is_empty());
+    collections
+}
+
+/// The subdirectories of `dir`, sorted; empty if it cannot be read.
+fn sorted_dirs(dir: &Path) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+/// The last component of `dir`.
+fn dir_name(dir: &Path) -> String {
+    dir.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Entries of the recent files list.

@@ -54,6 +54,7 @@ pub fn show(ui: &mut egui::Ui, doc: &mut Document, mut preview: PreviewSettings<
     match doc.project.view.mode {
         PreviewMode::Model => {
             section(ui, "Material");
+            shipped_note(ui, doc);
             if material(ui, &mut doc.project.material) {
                 doc.touch();
             }
@@ -273,6 +274,25 @@ fn mix(ui: &mut egui::Ui, p: &mut Mix) -> bool {
         egui::Checkbox::without_text(&mut p.preserve_variance),
     );
     f | v
+}
+
+/// Which maps the sources bring along: those replace the derived ones, so the sliders for
+/// them stop applying (bump then scales the shipped normals).
+fn shipped_note(ui: &mut egui::Ui, doc: &Document) {
+    let shipped: Vec<&str> = seamsmith_core::Channel::ALL
+        .into_iter()
+        .filter(|c| doc.sources.iter().any(|s| s.texture.maps.contains_key(c)))
+        .map(seamsmith_core::Channel::label)
+        .collect();
+    let text = if shipped.is_empty() {
+        "All maps derived from the colour.".to_owned()
+    } else {
+        format!(
+            "Shipped maps used: {}. The rest are derived.",
+            shipped.join(", ")
+        )
+    };
+    ui.label(RichText::new(text).small().color(theme::MUTED));
 }
 
 /// Material map settings; returns whether any changed.

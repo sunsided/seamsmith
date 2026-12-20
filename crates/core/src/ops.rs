@@ -13,6 +13,7 @@ pub mod seam_repair;
 use serde::{Deserialize, Serialize};
 
 use crate::image::Image;
+use crate::texture::{Channel, Texture, renormalize_normals};
 
 pub use blend::EdgeBlend;
 pub use delight::Delight;
@@ -20,6 +21,49 @@ pub use mix::Mix;
 pub use offset::Offset;
 pub use quilt::Quilt;
 pub use seam_repair::SeamRepair;
+
+/// [`EdgeBlend`] on a texture: maps blend with the same weights but plainly, since keeping
+/// variance makes no sense for data, and normals are brought back to unit length.
+fn edge_blend(op: &EdgeBlend, input: &Texture) -> Texture {
+    let plain = EdgeBlend {
+        preserve_variance: false,
+        ..op.clone()
+    };
+    Texture {
+        color: op.apply(&input.color),
+        maps: input
+            .maps
+            .iter()
+            .map(|(&c, map)| (c, fix_normals(c, plain.apply(map))))
+            .collect(),
+    }
+}
+
+/// [`Mix`] on textures: the maps both inputs have mix plainly (normals renormalised); a map
+/// only one has is dropped, so it is derived from the mixed colour instead.
+fn mix(op: &Mix, a: &Texture, b: &Texture) -> Texture {
+    let plain = Mix {
+        preserve_variance: false,
+        ..op.clone()
+    };
+    Texture {
+        color: op.apply(&a.color, &b.color),
+        maps: a
+            .maps
+            .iter()
+            .filter_map(|(&c, am)| Some((c, fix_normals(c, plain.apply(am, b.maps.get(&c)?)))))
+            .collect(),
+    }
+}
+
+/// Renormalise `map` if it is a normal map.
+fn fix_normals(channel: Channel, map: Image) -> Image {
+    if channel == Channel::Normal {
+        renormalize_normals(&map)
+    } else {
+        map
+    }
+}
 
 /// Which of the project's source images an [`Op::Source`] node outputs.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, novafile::NovaSchema)]
@@ -118,14 +162,15 @@ impl Op {
         }
     }
 
-    /// Run the op on its inputs.
+    /// Run the op on its input textures. Ops that move pixels move every map the same way;
+    /// [`Op::Delight`] changes only the colour.
     ///
     /// # Panics
     ///
     /// Panics if `inputs.len()` differs from [`Op::arity`], or for [`Op::Source`], which the
     /// evaluator resolves itself.
     #[must_use]
-    pub fn apply(&self, inputs: &[&Image]) -> Image {
+    pub fn apply(&self, inputs: &[&Texture]) -> Texture {
         assert_eq!(
             inputs.len(),
             self.arity(),
@@ -134,12 +179,12 @@ impl Op {
         );
         match self {
             Op::Source(_) => unreachable!("sources are resolved by the evaluator"),
-            Op::Offset(op) => op.apply(inputs[0]),
-            Op::Delight(op) => op.apply(inputs[0]),
-            Op::EdgeBlend(op) => op.apply(inputs[0]),
-            Op::Quilt(op) => op.apply(inputs[0]),
-            Op::SeamRepair(op) => op.apply(inputs[0]),
-            Op::Mix(op) => op.apply(inputs[0], inputs[1]),
+            Op::Offset(op) => inputs[0].map_each(|img| op.apply(img)),
+            Op::Delight(op) => inputs[0].with_color(op.apply(&inputs[0].color)),
+            Op::EdgeBlend(op) => edge_blend(op, inputs[0]),
+            Op::Quilt(op) => op.apply_texture(inputs[0]),
+            Op::SeamRepair(op) => op.apply_texture(inputs[0]),
+            Op::Mix(op) => mix(op, inputs[0], inputs[1]),
         }
     }
 }

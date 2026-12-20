@@ -1,6 +1,10 @@
-//! Physically based material maps derived from a colour texture, for the 3D preview and
-//! export: height (from luminance), a tangent-space normal map (bump) and an ORM surface map
-//! (occlusion, roughness, metallic, as glTF packs them).
+//! Physically based material maps of a texture, for the 3D preview and export: height, a
+//! tangent-space normal map (bump) and an ORM surface map (occlusion, roughness, metallic, as
+//! glTF packs them).
+//!
+//! Maps the texture ships with are used as they are, adjusted by the settings where that
+//! makes sense (bump strength, inverted height, occlusion strength); the others are derived:
+//! height from luminance, normals from the height, roughness from lightness.
 //!
 //! Every filter wraps around the edges, so the maps of a tileable texture tile too.
 
@@ -8,6 +12,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::image::{Image, to_f32, to_isize};
+use crate::texture::{Channel, Texture};
 
 /// How the maps are derived.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, novafile::NovaSchema)]
@@ -16,7 +21,8 @@ pub struct MaterialSettings {
     /// Treat dark as high instead of bright.
     #[nova(default = "false")]
     pub invert_height: bool,
-    /// Bump strength of the normal map; 0 is flat.
+    /// Bump strength of the normal map; 0 is flat. A shipped normal map is shown at its own
+    /// strength at the default, [`DEFAULT_BUMP`].
     #[nova(default = "3.0")]
     pub bump: f32,
     /// Roughness of the brightest texels, `0..=1`.
@@ -40,7 +46,7 @@ impl Default for MaterialSettings {
     fn default() -> Self {
         Self {
             invert_height: false,
-            bump: 3.0,
+            bump: DEFAULT_BUMP,
             roughness_bright: 0.35,
             roughness_dark: 0.9,
             metallic: 0.0,
@@ -50,7 +56,10 @@ impl Default for MaterialSettings {
     }
 }
 
-/// The derived maps; all are data (linear values), the same size as the texture.
+/// The bump strength at which a shipped normal map keeps its own strength.
+pub const DEFAULT_BUMP: f32 = 3.0;
+
+/// The maps; all are data (linear values), the same size as the texture.
 #[derive(Clone, Debug)]
 pub struct Maps {
     /// Height in every colour channel, `0..=1` from the robust minimum to maximum.
@@ -59,46 +68,113 @@ pub struct Maps {
     pub normal: Image,
     /// Red occlusion, green roughness, blue metallic.
     pub orm: Image,
+    /// The channels taken from the texture's own maps rather than derived.
+    pub shipped: Vec<Channel>,
 }
 
 /// Fraction of texels clipped at each end when normalising the height.
 const CLIP: f32 = 0.005;
 
-/// Derive all maps of `img`.
+/// All maps of `texture`: its own where it has them, derived from its colour otherwise.
 #[must_use]
-pub fn derive(img: &Image, settings: &MaterialSettings) -> Maps {
-    let luminance = luminance(img);
-    let lightness = normalise(&luminance);
+pub fn derive(texture: &Texture, settings: &MaterialSettings) -> Maps {
+    let img = &texture.color;
+    let (w, h) = (img.width(), img.height());
+    let lightness = normalise(&luminance(img));
+    let raw_height = match texture.maps.get(&Channel::Height) {
+        Some(map) => map.pixels().iter().map(|p| p[0]).collect(),
+        None => lightness.clone(),
+    };
     let height: Vec<f32> = if settings.invert_height {
-        lightness.iter().map(|h| 1.0 - h).collect()
+        raw_height.iter().map(|h| 1.0 - h).collect()
     } else {
-        lightness.clone()
+        raw_height
     };
 
-    let (w, h) = (img.width(), img.height());
+    let normal = match texture.maps.get(&Channel::Normal) {
+        Some(map) => scale_normals(map, settings.bump / DEFAULT_BUMP),
+        None => normals(&height, w, h, settings.bump),
+    };
+    let surface = Surface {
+        occlusion: texture.maps.get(&Channel::Occlusion),
+        roughness: texture.maps.get(&Channel::Roughness),
+        metallic: texture.maps.get(&Channel::Metallic),
+    };
+
     Maps {
         height: Image::from_fn(w, h, |x, y| {
             let v = height[y * w + x];
             [v, v, v, 1.0]
         }),
-        normal: normals(&height, w, h, settings.bump),
+        normal,
         orm: Image::from_fn(w, h, |x, y| {
-            orm(height[y * w + x], lightness[y * w + x], settings)
+            let k = y * w + x;
+            surface.texel(x, y, height[k], lightness[k], settings)
         }),
+        shipped: Channel::ALL
+            .into_iter()
+            .filter(|c| texture.maps.contains_key(c))
+            .collect(),
     }
 }
 
-/// One ORM texel from the height and (uninverted) lightness of its texel.
-fn orm(height: f32, lightness: f32, settings: &MaterialSettings) -> [f32; 4] {
-    let occlusion = 1.0 - settings.occlusion.clamp(0.0, 1.0) * (1.0 - height);
-    let roughness =
-        settings.roughness_dark + (settings.roughness_bright - settings.roughness_dark) * lightness;
-    [
-        occlusion,
-        roughness.clamp(0.0, 1.0),
-        settings.metallic.clamp(0.0, 1.0),
-        1.0,
-    ]
+/// The shipped surface maps of a texture, each `None` where it has none.
+struct Surface<'a> {
+    /// Ambient occlusion.
+    occlusion: Option<&'a Image>,
+    /// Roughness.
+    roughness: Option<&'a Image>,
+    /// Metalness.
+    metallic: Option<&'a Image>,
+}
+
+impl Surface<'_> {
+    /// One ORM texel at `(x, y)`: shipped values where there are maps, else derived from the
+    /// texel's `height` and (uninverted) `lightness`.
+    fn texel(
+        &self,
+        x: usize,
+        y: usize,
+        height: f32,
+        lightness: f32,
+        settings: &MaterialSettings,
+    ) -> [f32; 4] {
+        let ao = self.occlusion.map_or(height, |m| m.get(x, y)[0]);
+        let occlusion = 1.0 - settings.occlusion.clamp(0.0, 1.0) * (1.0 - ao);
+        let roughness = self.roughness.map_or_else(
+            || {
+                settings.roughness_dark
+                    + (settings.roughness_bright - settings.roughness_dark) * lightness
+            },
+            |m| m.get(x, y)[0],
+        );
+        let metallic = self.metallic.map_or(settings.metallic, |m| m.get(x, y)[0]);
+        [
+            occlusion,
+            roughness.clamp(0.0, 1.0),
+            metallic.clamp(0.0, 1.0),
+            1.0,
+        ]
+    }
+}
+
+/// A normal map with its tilt scaled by `strength`: 1 keeps it, 0 flattens it.
+fn scale_normals(map: &Image, strength: f32) -> Image {
+    Image::from_fn(map.width(), map.height(), |x, y| {
+        let p = map.get(x, y);
+        let n = [
+            (p[0] * 2.0 - 1.0) * strength,
+            (p[1] * 2.0 - 1.0) * strength,
+            (p[2] * 2.0 - 1.0).max(1e-3),
+        ];
+        let len = n.iter().map(|v| v * v).sum::<f32>().sqrt();
+        [
+            n[0] / len * 0.5 + 0.5,
+            n[1] / len * 0.5 + 0.5,
+            n[2] / len * 0.5 + 0.5,
+            1.0,
+        ]
+    })
 }
 
 /// Rec. 709 luminance of each texel, row-major.
@@ -189,7 +265,10 @@ mod tests {
     /// A flat image has flat normals.
     #[test]
     fn flat_is_flat() {
-        let maps = derive(&Image::new(8, 8, [0.3; 4]), &MaterialSettings::default());
+        let maps = derive(
+            &Texture::new(Image::new(8, 8, [0.3; 4])),
+            &MaterialSettings::default(),
+        );
         for p in maps.normal.pixels() {
             assert!((p[0] - 0.5).abs() < 1e-6 && (p[1] - 0.5).abs() < 1e-6 && p[2] > 0.99);
         }
@@ -198,7 +277,7 @@ mod tests {
     /// Height rising towards the bottom tilts the normal up the image: green above 0.5.
     #[test]
     fn green_points_up() {
-        let maps = derive(&ramp_down(32), &MaterialSettings::default());
+        let maps = derive(&Texture::new(ramp_down(32)), &MaterialSettings::default());
         let p = maps.normal.get(10, 16);
         assert!(p[1] > 0.501, "green {}", p[1]);
         assert!((p[0] - 0.5).abs() < 1e-4, "red {}", p[0]);
@@ -209,7 +288,7 @@ mod tests {
     fn gradients_wrap() {
         let mut img = Image::new(16, 16, [0.0; 4]);
         img.set(0, 8, [1.0; 4]);
-        let maps = derive(&img, &MaterialSettings::default());
+        let maps = derive(&Texture::new(img.clone()), &MaterialSettings::default());
         assert!(
             maps.normal.get(15, 8)[0] < 0.49,
             "wrapped neighbour leans away"
@@ -220,7 +299,7 @@ mod tests {
     #[test]
     fn roughness_follows_lightness() {
         let settings = MaterialSettings::default();
-        let maps = derive(&ramp_down(64), &settings);
+        let maps = derive(&Texture::new(ramp_down(64)), &settings);
         let (top, bottom) = (maps.orm.get(0, 0)[1], maps.orm.get(0, 63)[1]);
         assert!(
             (top - settings.roughness_dark).abs() < 0.02,
@@ -229,6 +308,41 @@ mod tests {
         assert!(
             (bottom - settings.roughness_bright).abs() < 0.02,
             "bright bottom {bottom}"
+        );
+    }
+
+    /// Shipped maps win over derived ones: roughness and normals as stored at the default
+    /// bump, occlusion scaled by its strength, and they are reported as shipped.
+    #[test]
+    fn shipped_maps_are_used() {
+        let mut texture = Texture::new(ramp_down(16));
+        let tilted = [0.7, 0.4, 0.9, 1.0];
+        texture
+            .maps
+            .insert(Channel::Normal, Image::new(16, 16, tilted));
+        texture
+            .maps
+            .insert(Channel::Roughness, Image::new(16, 16, [0.25; 4]));
+        texture
+            .maps
+            .insert(Channel::Occlusion, Image::new(16, 16, [0.5; 4]));
+        let settings = MaterialSettings::default();
+        let maps = derive(&texture, &settings);
+
+        let [ao, roughness, metallic, _] = maps.orm.get(3, 3);
+        assert!((roughness - 0.25).abs() < 1e-6);
+        assert!((ao - (1.0 - settings.occlusion * 0.5)).abs() < 1e-6);
+        assert!(metallic.abs() < 1e-6);
+
+        let expected = crate::texture::renormalize_normals(&Image::new(1, 1, tilted)).get(0, 0);
+        let n = maps.normal.get(3, 3);
+        assert!(
+            (0..3).all(|c| (n[c] - expected[c]).abs() < 1e-5),
+            "{n:?} vs {expected:?}"
+        );
+        assert_eq!(
+            maps.shipped,
+            vec![Channel::Normal, Channel::Roughness, Channel::Occlusion]
         );
     }
 }

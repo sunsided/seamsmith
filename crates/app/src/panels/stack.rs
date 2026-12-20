@@ -151,10 +151,16 @@ fn subtitle(doc: &Document, op: &Op) -> String {
         .get(index)
         .and_then(|p| p.file_name())
         .map(|n| n.to_string_lossy().into_owned());
-    let size = doc
-        .sources
-        .get(index)
-        .map(|s| format!("{} × {}", s.image.width(), s.image.height()));
+    let size = doc.sources.get(index).map(|s| {
+        let t = &s.texture;
+        let maps: Vec<&str> = t.maps.keys().map(|c| c.label()).collect();
+        let size = format!("{} × {}", t.color.width(), t.color.height());
+        if maps.is_empty() {
+            size
+        } else {
+            format!("{size} · + {}", maps.join(", "))
+        }
+    });
     match (name, size) {
         (Some(name), Some(size)) => format!("{name} · {size}"),
         _ => "not loaded".into(),

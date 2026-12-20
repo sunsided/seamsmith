@@ -178,6 +178,20 @@ impl Image {
         Ok(Self::from_srgb_f32(&decoded))
     }
 
+    /// Load an image file of data (normals, roughness, height): values as stored, `0..=1`,
+    /// without the sRGB transfer function. A grey file fills red, green and blue alike.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Codec`] if the file cannot be read or decoded.
+    pub fn load_data(path: &Path) -> Result<Self, Error> {
+        let decoded = image::open(path)?.into_rgba32f();
+        let (width, height) = decoded.dimensions();
+        Ok(Self::from_fn(width as usize, height as usize, |x, y| {
+            decoded.get_pixel(to_u32(x), to_u32(y)).0
+        }))
+    }
+
     /// Convert decoded sRGB-encoded floats to linear light.
     fn from_srgb_f32(decoded: &image::Rgba32FImage) -> Self {
         let (width, height) = decoded.dimensions();

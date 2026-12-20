@@ -85,9 +85,9 @@ impl App {
 
     /// Export the shown image as a 16-bit PNG.
     fn export_png(&mut self) -> anyhow::Result<()> {
-        let image = self
+        let texture = self
             .result
-            .image
+            .texture
             .clone()
             .ok_or_else(|| anyhow::anyhow!("nothing to export yet"))?;
         let Some(path) = rfd::FileDialog::new()
@@ -98,41 +98,41 @@ impl App {
             return Ok(());
         };
 
-        export::png(&image, &path, true)?;
+        export::png(&texture.color, &path, true)?;
         self.message = format!("Exported {}", path.display());
         Ok(())
     }
 
     /// Export texture, Gaussianised texture, LUT, shader and manifest into a folder.
     fn export_bundle(&mut self) -> anyhow::Result<()> {
-        let image = self
+        let texture = self
             .result
-            .image
+            .texture
             .clone()
             .ok_or_else(|| anyhow::anyhow!("nothing to export yet"))?;
         let prepared = match &self.result.prepared {
             Some(p) => Arc::clone(p),
-            None => Arc::new(seamsmith_core::stochastic::prepare(&image)),
+            None => Arc::new(seamsmith_core::stochastic::prepare(&texture.color)),
         };
         let Some(dir) = rfd::FileDialog::new().pick_folder() else {
             return Ok(());
         };
 
-        export::bundle(&dir, &stem(&self.doc), &image, &prepared)?;
+        export::bundle(&dir, &stem(&self.doc), &texture.color, &prepared)?;
         self.message = format!("Exported stochastic bundle to {}", dir.display());
         Ok(())
     }
 
-    /// Export the derived height, normal and ORM maps into a folder.
+    /// Export the height, normal and ORM maps (shipped or derived) into a folder.
     fn export_maps(&mut self) -> anyhow::Result<()> {
-        let image = self
+        let texture = self
             .result
-            .image
+            .texture
             .clone()
             .ok_or_else(|| anyhow::anyhow!("nothing to export yet"))?;
         let maps = match &self.result.maps {
             Some(m) => Arc::clone(m),
-            None => Arc::new(material::derive(&image, &self.doc.project.material)),
+            None => Arc::new(material::derive(&texture, &self.doc.project.material)),
         };
         let Some(dir) = rfd::FileDialog::new().pick_folder() else {
             return Ok(());

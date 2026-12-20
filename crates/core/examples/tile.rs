@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use seamsmith_core::metrics::seam_score;
 use seamsmith_core::ops::{Delight, EdgeBlend, Offset, Quilt, SeamRepair};
-use seamsmith_core::{Image, Op};
+use seamsmith_core::{Image, Op, Texture};
 
 /// Load the image, run each op chain, write the results.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -28,9 +28,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("4_seam_repair", Op::SeamRepair(SeamRepair::default())),
         ("5_quilt", Op::Quilt(Quilt::default())),
     ];
+    let flat = Texture::new(flat);
     for (name, op) in ops {
         let started = Instant::now();
-        let result = op.apply(&[&flat]);
+        let result = op.apply(&[&flat]).color;
         let ms = started.elapsed().as_millis();
         println!(
             "{name:16} {ms:6} ms  seam ×{:.2}",

@@ -99,7 +99,10 @@ fn centre(
 ) -> Navigation {
     let view = &doc.project.view;
     let shown = Shown {
-        size: result.image.as_ref().map(|i| (i.width(), i.height())),
+        size: result
+            .texture
+            .as_ref()
+            .map(|t| (t.color.width(), t.color.height())),
         score: result.score,
         tiles: view.tiles,
         mode: view.mode,

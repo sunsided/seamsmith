@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::image::{Image, Rgba, to_f32, to_isize};
 use crate::rng::Rng;
+use crate::texture::Texture;
 
 /// Re-synthesise the source as a tileable quilt of its own blocks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, novafile::NovaSchema)]
@@ -76,6 +77,16 @@ struct Layout {
     tiles_y: usize,
 }
 
+/// One placed block: where it went, where it came from, and which of its pixels it wrote.
+struct Placement {
+    /// Top-left corner on the canvas.
+    origin: (usize, usize),
+    /// Top-left corner of the source window.
+    window: (usize, usize),
+    /// Per block pixel, row-major: whether the block's pixel replaced the canvas's.
+    take_new: Vec<bool>,
+}
+
 /// The output under construction: pixels plus which of them a block has covered yet.
 struct Canvas {
     /// The quilt so far.
@@ -88,6 +99,27 @@ impl Quilt {
     /// The tileable quilt of `input`, `tiles × (block - overlap)` pixels per axis.
     #[must_use]
     pub fn apply(&self, input: &Image) -> Image {
+        self.quilt(input).0
+    }
+
+    /// The quilt of a whole texture: blocks and cuts are chosen on the colour, and every map
+    /// gets the same blocks and cuts.
+    #[must_use]
+    pub fn apply_texture(&self, input: &Texture) -> Texture {
+        let (color, placements) = self.quilt(&input.color);
+        let size = (color.width(), color.height());
+        Texture {
+            maps: input
+                .maps
+                .iter()
+                .map(|(&c, map)| (c, replay(map, &placements, size)))
+                .collect(),
+            color,
+        }
+    }
+
+    /// Quilt `input`, returning the quilt and the placements that made it.
+    fn quilt(&self, input: &Image) -> (Image, Vec<Placement>) {
         let layout = self.layout(input);
         let size = (layout.tiles_x * layout.step, layout.tiles_y * layout.step);
         let mut canvas = Canvas {
@@ -95,15 +127,16 @@ impl Quilt {
             filled: vec![false; size.0 * size.1],
         };
         let mut rng = Rng::new(self.seed);
+        let mut placements = Vec::with_capacity(layout.tiles_x * layout.tiles_y);
 
         for by in 0..layout.tiles_y {
             for bx in 0..layout.tiles_x {
                 let origin = (bx * layout.step, by * layout.step);
-                self.place_block(&mut canvas, input, origin, layout, &mut rng);
+                placements.push(self.place_block(&mut canvas, input, origin, layout, &mut rng));
             }
         }
 
-        canvas.image
+        (canvas.image, placements)
     }
 
     /// The clamped block geometry for `input`.
@@ -141,7 +174,7 @@ impl Quilt {
         origin: (usize, usize),
         layout: Layout,
         rng: &mut Rng,
-    ) {
+    ) -> Placement {
         let b = layout.block;
         let placed = gather_placed(canvas, origin, b);
         let (sx, sy) = self.choose_window(source, &placed, b, rng);
@@ -152,6 +185,11 @@ impl Quilt {
             .collect();
         let take_new = cut::take_new(&old, &new, &was_filled, layout.overlap, layout.step);
         paste(canvas, &new, &take_new, origin);
+        Placement {
+            origin,
+            window: (sx, sy),
+            take_new,
+        }
     }
 
     /// Top-left corner of the source window to copy: random among those within
@@ -216,6 +254,23 @@ fn window_error(source: &Image, sx: usize, sy: usize, placed: &[(usize, usize, R
         .sum()
 }
 
+/// Build a quilt of `size` from `source` by repeating `placements` made on another image of
+/// the same size.
+fn replay(source: &Image, placements: &[Placement], size: (usize, usize)) -> Image {
+    let mut canvas = Canvas {
+        image: Image::new(size.0, size.1, [0.0; 4]),
+        filled: vec![false; size.0 * size.1],
+    };
+    for placement in placements {
+        let b = placement.take_new.len().isqrt();
+        let (sx, sy) = placement.window;
+        let new = Image::from_fn(b, b, |i, j| source.get(sx + i, sy + j));
+        paste(&mut canvas, &new, &placement.take_new, placement.origin);
+    }
+
+    canvas.image
+}
+
 /// Write the pixels of `new` marked in `take_new` into the canvas at `origin`, wrapped.
 fn paste(canvas: &mut Canvas, new: &Image, take_new: &[bool], origin: (usize, usize)) {
     let b = new.width();
@@ -262,6 +317,16 @@ mod tests {
         assert_eq!((out.width(), out.height()), (72, 72));
         let ratio = seam_score(&out).ratio();
         assert!(ratio < 1.5, "ratio {ratio}");
+    }
+
+    /// Maps get the colour's blocks and cuts: a map equal to the colour quilts identically.
+    #[test]
+    fn maps_follow_the_colour() {
+        let img = photo_like(64, 64, 10);
+        let mut texture = Texture::new(img.clone());
+        texture.maps.insert(crate::texture::Channel::Height, img);
+        let out = small().apply_texture(&texture);
+        assert_eq!(out.maps[&crate::texture::Channel::Height], out.color);
     }
 
     /// Equal seeds give equal quilts.

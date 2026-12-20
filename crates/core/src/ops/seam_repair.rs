@@ -22,6 +22,7 @@ use crate::maxflow::FlowGraph;
 use crate::metrics::rgb_distance;
 use crate::ops::offset::shift;
 use crate::rng::Rng;
+use crate::texture::Texture;
 
 /// Repair the wrap seams with graph-cut patches from the source.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, novafile::NovaSchema)]
@@ -61,6 +62,16 @@ enum Arm {
     Horizontal,
 }
 
+/// One laid patch: where it went, where it came from, and which pixels it replaced.
+struct Patch {
+    /// Top-left corner on the (half-offset) image; may be negative, wraps.
+    origin: (isize, isize),
+    /// Top-left corner of the source window.
+    window: (usize, usize),
+    /// Per patch pixel, row-major: whether the source pixel replaced the old one.
+    replace: Vec<bool>,
+}
+
 /// Geometry shared by all patches of one run.
 #[derive(Clone, Copy, Debug)]
 struct Layout {
@@ -76,30 +87,43 @@ impl SeamRepair {
     /// The tileable version of `input`: half-offset, then the central cross repaired.
     #[must_use]
     pub fn apply(&self, input: &Image) -> Image {
+        self.repair(input).0
+    }
+
+    /// The repair of a whole texture: patches and cuts are chosen on the colour, and every
+    /// map gets the same offset, patches and cuts.
+    #[must_use]
+    pub fn apply_texture(&self, input: &Texture) -> Texture {
+        let (color, patches) = self.repair(&input.color);
+        Texture {
+            maps: input
+                .maps
+                .iter()
+                .map(|(&c, map)| (c, replay(map, &patches)))
+                .collect(),
+            color,
+        }
+    }
+
+    /// Repair `input`, returning the result and the patches laid.
+    fn repair(&self, input: &Image) -> (Image, Vec<Patch>) {
         let (w, h) = (input.width(), input.height());
         let mut out = shift(input, to_isize(w / 2), to_isize(h / 2));
         let Some(layout) = self.layout(input) else {
-            return out;
+            return (out, Vec::new());
         };
 
         let mut rng = Rng::new(self.seed);
         let step = layout.patch / 2;
-        for y in (0..h).step_by(step) {
-            repair_patch(&mut out, input, (w / 2, y), Arm::Vertical, layout, &mut rng);
-        }
+        let centres = (0..h)
+            .step_by(step)
+            .map(|y| ((w / 2, y), Arm::Vertical))
+            .chain((0..w).step_by(step).map(|x| ((x, h / 2), Arm::Horizontal)));
+        let patches = centres
+            .map(|(centre, arm)| repair_patch(&mut out, input, centre, arm, layout, &mut rng))
+            .collect();
 
-        for x in (0..w).step_by(step) {
-            repair_patch(
-                &mut out,
-                input,
-                (x, h / 2),
-                Arm::Horizontal,
-                layout,
-                &mut rng,
-            );
-        }
-
-        out
+        (out, patches)
     }
 
     /// The clamped patch geometry; `None` if the image is too small for any patch.
@@ -123,7 +147,7 @@ fn repair_patch(
     arm: Arm,
     layout: Layout,
     rng: &mut Rng,
-) {
+) -> Patch {
     let p = layout.patch;
     let origin = (
         to_isize(centre.0) - to_isize(p / 2),
@@ -132,20 +156,42 @@ fn repair_patch(
     let old = Image::from_fn(p, p, |i, j| {
         out.get_wrapped(origin.0 + to_isize(i), origin.1 + to_isize(j))
     });
-    let new = best_candidate(&old, source, arm, layout, rng);
-    let replace = cut_mask(&old, &new, arm, layout);
+    let window = best_candidate(&old, source, arm, layout, rng);
+    let new = Image::from_fn(p, p, |i, j| source.get(window.0 + i, window.1 + j));
+    let patch = Patch {
+        origin,
+        window,
+        replace: cut_mask(&old, &new, arm, layout),
+    };
+    paste(out, source, &patch);
+    patch
+}
 
+/// Write the source pixels `patch` replaces into `out`, wrapped.
+fn paste(out: &mut Image, source: &Image, patch: &Patch) {
+    let p = patch.replace.len().isqrt();
     for j in 0..p {
         for i in 0..p {
-            if replace[j * p + i] {
+            if patch.replace[j * p + i] {
                 out.set_wrapped(
-                    origin.0 + to_isize(i),
-                    origin.1 + to_isize(j),
-                    new.get(i, j),
+                    patch.origin.0 + to_isize(i),
+                    patch.origin.1 + to_isize(j),
+                    source.get(patch.window.0 + i, patch.window.1 + j),
                 );
             }
         }
     }
+}
+
+/// Repeat a repair made on another image of the same size on `source`.
+fn replay(source: &Image, patches: &[Patch]) -> Image {
+    let (w, h) = (source.width(), source.height());
+    let mut out = shift(source, to_isize(w / 2), to_isize(h / 2));
+    for patch in patches {
+        paste(&mut out, source, patch);
+    }
+
+    out
 }
 
 /// Whether patch pixel `(i, j)` lies in the strip over the seam that must be replaced.
@@ -170,9 +216,15 @@ fn is_border(i: usize, j: usize, p: usize) -> bool {
     i == 0 || j == 0 || i == p - 1 || j == p - 1
 }
 
-/// The source patch that best matches `old` outside the forced strip, among
-/// [`Layout::candidates`] random positions.
-fn best_candidate(old: &Image, source: &Image, arm: Arm, layout: Layout, rng: &mut Rng) -> Image {
+/// Top-left corner of the source patch that best matches `old` outside the forced strip,
+/// among [`Layout::candidates`] random positions.
+fn best_candidate(
+    old: &Image,
+    source: &Image,
+    arm: Arm,
+    layout: Layout,
+    rng: &mut Rng,
+) -> (usize, usize) {
     let p = layout.patch;
     let (max_x, max_y) = (source.width() - p + 1, source.height() - p + 1);
     let positions: Vec<(usize, usize)> = (0..layout.candidates)
@@ -184,14 +236,12 @@ fn best_candidate(old: &Image, source: &Image, arm: Arm, layout: Layout, rng: &m
         .map(|(i, j)| (i, j, old.get(i, j)))
         .collect();
 
-    let (sx, sy) = positions
+    positions
         .par_iter()
         .map(|&(sx, sy)| (context_error(source, sx, sy, &context), (sx, sy)))
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, pos)| pos)
-        .expect("at least one candidate");
-
-    Image::from_fn(p, p, |i, j| source.get(sx + i, sy + j))
+        .expect("at least one candidate")
 }
 
 /// Squared colour error of the source window at `(sx, sy)` against the `context` pixels.
@@ -276,7 +326,17 @@ mod tests {
         );
     }
 
-    /// Too-small images come back merely offset rather than panicking.
+    /// Maps get the colour's offset, patches and cuts.
+    #[test]
+    fn maps_follow_the_colour() {
+        let img = photo_like(96, 96, 11);
+        let mut texture = Texture::new(img.clone());
+        texture.maps.insert(crate::texture::Channel::Height, img);
+        let out = SeamRepair::default().apply_texture(&texture);
+        assert_eq!(out.maps[&crate::texture::Channel::Height], out.color);
+    }
+
+    /// Images too small for patches come back half-offset, unharmed.
     #[test]
     fn tiny_images_survive() {
         let img = photo_like(6, 6, 1);

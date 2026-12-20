@@ -13,17 +13,17 @@
 mod actions;
 mod layout;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use game_toolkit::prelude::egui;
 use game_toolkit::prelude::{Color, Context, Frame, Game, Result, Ui, winit};
-use seamsmith_core::Image;
 use seamsmith_core::material::Maps;
 use seamsmith_core::metrics::SeamScore;
 use seamsmith_core::project::PreviewMode;
 use seamsmith_core::stochastic::Prepared;
+use seamsmith_core::{Image, Texture};
 
 use crate::document::Document;
 use crate::model::{ModelScene, SceneParams};
@@ -68,7 +68,18 @@ pub struct App {
     message: String,
     /// Window title last set.
     title: String,
+    /// Dev aid: where to save a screenshot before quitting, from `SEAMSMITH_SCREENSHOT`.
+    screenshot: Option<PathBuf>,
+    /// Seconds after start to take [`Self::screenshot`]; `SEAMSMITH_SCREENSHOT_AT`, else
+    /// [`SCREENSHOT_AT`].
+    screenshot_at: f32,
+    /// Seconds since start, for [`Self::screenshot`].
+    uptime: f32,
 }
+
+/// Default seconds after start at which `SEAMSMITH_SCREENSHOT` captures the window: long
+/// enough for the first evaluation and its textures.
+const SCREENSHOT_AT: f32 = 4.0;
 
 /// What a job depends on: a change of any part needs a new one.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,8 +95,8 @@ struct JobKey {
 /// What the last finished evaluation produced.
 #[derive(Default)]
 struct Output {
-    /// The shown image.
-    image: Option<Arc<Image>>,
+    /// The shown texture.
+    texture: Option<Arc<Texture>>,
     /// Its seam score.
     score: Option<SeamScore>,
     /// Its stochastic textures, if asked for.
@@ -118,6 +129,12 @@ impl Game for App {
             preview_rect: None,
             message: "Ready.".into(),
             title: String::new(),
+            screenshot: std::env::var_os("SEAMSMITH_SCREENSHOT").map(PathBuf::from),
+            screenshot_at: std::env::var("SEAMSMITH_SCREENSHOT_AT")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(SCREENSHOT_AT),
+            uptime: 0.0,
         };
 
         if let Some(path) = std::env::args_os().nth(1) {
@@ -133,6 +150,7 @@ impl Game for App {
 
     fn update(&mut self, ctx: &mut Context, dt: f32) {
         self.sync_title(ctx);
+        self.screenshot_and_quit(ctx, dt);
         self.model.tick(dt, &self.doc.project.view.model);
     }
 
@@ -159,7 +177,7 @@ impl App {
         };
 
         let Outcome {
-            image,
+            texture,
             score,
             prepared,
             maps,
@@ -168,8 +186,8 @@ impl App {
         } = outcome;
         self.result.elapsed = Some(elapsed);
         self.result.score = score;
-        match image {
-            Ok(image) => self.show_result(ctx, image, prepared.as_deref(), maps.as_deref()),
+        match texture {
+            Ok(texture) => self.show_result(ctx, texture, prepared.as_deref(), maps.as_deref()),
             Err(e) => {
                 self.result.error = Some(e);
                 self.preview.texture = None;
@@ -187,24 +205,24 @@ impl App {
     fn show_result(
         &mut self,
         ctx: &mut Context,
-        image: Arc<Image>,
+        texture: Arc<Texture>,
         prepared: Option<&Prepared>,
         maps: Option<&Maps>,
     ) {
         self.preview.texture = Some(self.ui.ctx.load_texture(
             "result",
-            colour_image(&image),
+            colour_image(&texture.color),
             egui::TextureOptions::LINEAR_REPEAT,
         ));
         if let Some(prepared) = prepared {
-            self.stochastic.upload(&ctx.gfx, &image, prepared);
+            self.stochastic.upload(&ctx.gfx, &texture.color, prepared);
         }
 
         if let Some(maps) = maps {
-            self.model.upload(ctx, &image, maps);
+            self.model.upload(ctx, &texture.color, maps);
         }
 
-        self.result.image = Some(image);
+        self.result.texture = Some(texture);
         self.result.error = None;
     }
 
@@ -219,7 +237,7 @@ impl App {
             self.source_revision = source.revision;
             self.preview.source_texture = Some(self.ui.ctx.load_texture(
                 "source",
-                colour_image(&source.image),
+                colour_image(&source.texture.color),
                 egui::TextureOptions::LINEAR_REPEAT,
             ));
         }
@@ -298,7 +316,11 @@ impl App {
         let mut actions = Vec::new();
         let status = Status {
             message: &self.message,
-            size: self.result.image.as_ref().map(|i| (i.width(), i.height())),
+            size: self
+                .result
+                .texture
+                .as_ref()
+                .map(|t| (t.color.width(), t.color.height())),
             elapsed: self.result.elapsed,
             busy: self.worker.is_busy(),
         };
@@ -354,6 +376,24 @@ impl App {
         }
 
         self.model.orbit(nav.orbit.x, nav.orbit.y, nav.zoom);
+    }
+
+    /// With `SEAMSMITH_SCREENSHOT` set, save the window to that PNG after
+    /// [`Self::screenshot_at`] seconds and quit a second later: a way to look at the GUI where the
+    /// desktop forbids screenshots of other windows.
+    fn screenshot_and_quit(&mut self, ctx: &mut Context, dt: f32) {
+        let before = self.uptime;
+        self.uptime += dt;
+        let Some(path) = &self.screenshot else {
+            return;
+        };
+
+        let at = self.screenshot_at;
+        if before < at && self.uptime >= at {
+            ctx.gfx.request_screenshot(path.clone());
+        } else if self.uptime >= at + 1.0 {
+            ctx.quit();
+        }
     }
 
     /// Keep the window title on the document's name.

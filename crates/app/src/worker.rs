@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use seamsmith_core::material::{self, Maps, MaterialSettings};
 use seamsmith_core::metrics::{SeamScore, seam_score};
 use seamsmith_core::stochastic::{self, Prepared};
-use seamsmith_core::{Evaluator, Graph, Image, NodeId, Source};
+use seamsmith_core::{Evaluator, Graph, NodeId, Source, Texture};
 
 /// One evaluation request.
 pub struct Job {
@@ -34,9 +34,9 @@ pub struct Job {
 pub struct Outcome {
     /// The job's generation.
     pub generation: u64,
-    /// The image, or why there is none.
-    pub image: Result<Arc<Image>, String>,
-    /// Seam score of the image.
+    /// The texture, or why there is none.
+    pub texture: Result<Arc<Texture>, String>,
+    /// Seam score of its colour.
     pub score: Option<SeamScore>,
     /// Stochastic textures, when the job asked for them.
     pub prepared: Option<Arc<Prepared>>,
@@ -128,9 +128,9 @@ struct Caches {
     /// Node results.
     evaluator: Evaluator,
     /// Stochastic textures of the last image they were made for.
-    stochastic: Option<(Arc<Image>, Arc<Prepared>)>,
+    stochastic: Option<(Arc<Texture>, Arc<Prepared>)>,
     /// Material maps of the last image and settings they were made for.
-    maps: Option<(Arc<Image>, MaterialSettings, Arc<Maps>)>,
+    maps: Option<(Arc<Texture>, MaterialSettings, Arc<Maps>)>,
 }
 
 /// Run one job, turning op panics into errors so one bad op does not kill the worker.
@@ -147,7 +147,7 @@ fn evaluate(caches: &mut Caches, job: &Job) -> Outcome {
         Err("an op panicked; see the terminal".into())
     });
 
-    let score = result.as_ref().ok().map(|img| seam_score(img));
+    let score = result.as_ref().ok().map(|t| seam_score(&t.color));
     let image = result.as_ref().ok();
     let prepared = image
         .filter(|_| job.stochastic)
@@ -158,7 +158,7 @@ fn evaluate(caches: &mut Caches, job: &Job) -> Outcome {
 
     Outcome {
         generation: job.generation,
-        image: result,
+        texture: result,
         score,
         prepared,
         maps,
@@ -166,10 +166,10 @@ fn evaluate(caches: &mut Caches, job: &Job) -> Outcome {
     }
 }
 
-/// Stochastic textures of `img`, reusing the last ones if the image is the same.
+/// Stochastic textures of `img`'s colour, reusing the last ones if the texture is the same.
 fn prepare_cached(
-    cache: &mut Option<(Arc<Image>, Arc<Prepared>)>,
-    img: &Arc<Image>,
+    cache: &mut Option<(Arc<Texture>, Arc<Prepared>)>,
+    img: &Arc<Texture>,
 ) -> Arc<Prepared> {
     if let Some((cached, prepared)) = cache.as_ref()
         && Arc::ptr_eq(cached, img)
@@ -177,15 +177,15 @@ fn prepare_cached(
         return Arc::clone(prepared);
     }
 
-    let prepared = Arc::new(stochastic::prepare(img));
+    let prepared = Arc::new(stochastic::prepare(&img.color));
     *cache = Some((Arc::clone(img), Arc::clone(&prepared)));
     prepared
 }
 
-/// Material maps of `img`, reusing the last ones for the same image and settings.
+/// Material maps of `img`, reusing the last ones for the same texture and settings.
 fn maps_cached(
-    cache: &mut Option<(Arc<Image>, MaterialSettings, Arc<Maps>)>,
-    img: &Arc<Image>,
+    cache: &mut Option<(Arc<Texture>, MaterialSettings, Arc<Maps>)>,
+    img: &Arc<Texture>,
     settings: &MaterialSettings,
 ) -> Arc<Maps> {
     if let Some((cached, cached_settings, maps)) = cache.as_ref()

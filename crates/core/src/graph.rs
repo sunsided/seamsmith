@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::image::Image;
 use crate::ops::{Op, SourceSlot};
+use crate::texture::Texture;
 
 /// Stable identifier of a node; never reused within a graph.
 #[derive(
@@ -278,24 +278,24 @@ impl Graph {
     }
 }
 
-/// A loaded source image with an identity that changes whenever its pixels do.
+/// A loaded source texture with an identity that changes whenever its pixels do.
 #[derive(Clone, Debug)]
 pub struct Source {
-    /// Changes whenever the image is (re)loaded; part of every cache key downstream.
+    /// Changes whenever the texture is (re)loaded; part of every cache key downstream.
     pub revision: u64,
-    /// The pixels.
-    pub image: Arc<Image>,
+    /// The colour and its maps.
+    pub texture: Arc<Texture>,
 }
 
 /// Evaluates graph nodes, caching each node's result under a hash of everything it depends on.
 #[derive(Default)]
 pub struct Evaluator {
     /// Last result per node with the key it was computed under.
-    cache: HashMap<NodeId, (u64, Arc<Image>)>,
+    cache: HashMap<NodeId, (u64, Arc<Texture>)>,
 }
 
 impl Evaluator {
-    /// The image node `id` produces, recomputing only nodes whose inputs or params changed.
+    /// The texture node `id` produces, recomputing only nodes whose inputs or params changed.
     ///
     /// # Errors
     ///
@@ -308,7 +308,7 @@ impl Evaluator {
         graph: &Graph,
         id: NodeId,
         sources: &[Source],
-    ) -> Result<Arc<Image>, EvalError> {
+    ) -> Result<Arc<Texture>, EvalError> {
         let mut visiting = Vec::new();
         self.eval_node(graph, id, sources, &mut visiting)
             .map(|(_, image)| image)
@@ -321,7 +321,7 @@ impl Evaluator {
         id: NodeId,
         sources: &[Source],
         visiting: &mut Vec<NodeId>,
-    ) -> Result<(u64, Arc<Image>), EvalError> {
+    ) -> Result<(u64, Arc<Texture>), EvalError> {
         if visiting.contains(&id) {
             return Err(EvalError::Cycle(id));
         }
@@ -335,7 +335,7 @@ impl Evaluator {
             let source = sources
                 .get(slot.index as usize)
                 .ok_or(EvalError::MissingSource(slot.index))?;
-            return Ok((source.revision, Arc::clone(&source.image)));
+            return Ok((source.revision, Arc::clone(&source.texture)));
         }
 
         visiting.push(id);
@@ -361,7 +361,7 @@ impl Evaluator {
         node: &Node,
         sources: &[Source],
         visiting: &mut Vec<NodeId>,
-    ) -> Result<Vec<(u64, Arc<Image>)>, EvalError> {
+    ) -> Result<Vec<(u64, Arc<Texture>)>, EvalError> {
         let needed = if node.bypass { 1 } else { node.inputs.len() };
         node.inputs
             .iter()
@@ -375,17 +375,17 @@ impl Evaluator {
 }
 
 /// Run `node`'s op (or its bypass) on evaluated inputs.
-fn run(node: &Node, inputs: &[(u64, Arc<Image>)]) -> Arc<Image> {
+fn run(node: &Node, inputs: &[(u64, Arc<Texture>)]) -> Arc<Texture> {
     if node.bypass {
         return Arc::clone(&inputs[0].1);
     }
 
-    let images: Vec<&Image> = inputs.iter().map(|(_, image)| image.as_ref()).collect();
-    Arc::new(node.op.apply(&images))
+    let textures: Vec<&Texture> = inputs.iter().map(|(_, t)| t.as_ref()).collect();
+    Arc::new(node.op.apply(&textures))
 }
 
 /// Hash of a node's op, params, bypass flag and input keys.
-fn node_key(node: &Node, inputs: &[(u64, Arc<Image>)]) -> u64 {
+fn node_key(node: &Node, inputs: &[(u64, Arc<Texture>)]) -> u64 {
     let mut hasher = DefaultHasher::new();
     // Debug output of the op covers every parameter, floats included, exactly.
     format!("{:?}", node.op).hash(&mut hasher);
@@ -409,7 +409,7 @@ mod tests {
     fn sources() -> Vec<Source> {
         vec![Source {
             revision: 1,
-            image: Arc::new(photo_like(32, 32, 1)),
+            texture: Arc::new(Texture::new(photo_like(32, 32, 1))),
         }]
     }
 
@@ -471,6 +471,6 @@ mod tests {
         let a = graph.chain_insert_after(src, Op::Mix(Mix::default()));
         graph.get_mut(a).unwrap().bypass = true;
         let out = Evaluator::default().eval(&graph, a, &sources()).unwrap();
-        assert_eq!(*out, *sources()[0].image);
+        assert_eq!(*out, *sources()[0].texture);
     }
 }
