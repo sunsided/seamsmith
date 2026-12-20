@@ -1,0 +1,21 @@
+//! Core of the seamsmith texture editor: linear-light images, the ops that make them tile,
+//! the op graph that chains them, and the project file that stores it.
+//!
+//! Nothing in here touches the GPU or the UI, so all of it is unit tested headless.
+
+#![forbid(unsafe_code)]
+
+pub mod graph;
+pub mod image;
+pub mod maxflow;
+pub mod metrics;
+pub mod ops;
+pub mod project;
+pub mod rng;
+pub mod stochastic;
+#[cfg(test)]
+mod testing;
+
+pub use graph::{Evaluator, Graph, Node, NodeId, Source};
+pub use image::{Image, Rgba};
+pub use ops::Op;

@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# game-toolkit (egui 0.38) and novafile both need 1.95.
+rust-version = "1.95"
+license = "EUPL-1.2 OR MIT OR Apache-2.0"
+authors = ["Markus Mayer"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+missing_docs_in_private_items = "warn"
+mod_module_files = "deny"
+
+[workspace.dependencies]
+seamsmith-core = { path = "crates/core" }
+game-toolkit = { version = "0.19.1", default-features = false, features = ["ui"] }
+novafile = { version = "0.8.4", default-features = false, features = ["serde", "schema", "derive"] }
+serde = { version = "1", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp", "webp", "tiff"] }
+rayon = "1.11"
+anyhow = "1"
+
+# Image ops are unusable unoptimised; keep debug builds fast enough to click through.
+[profile.dev.package."*"]
+opt-level = 3
+[profile.dev.package.seamsmith-core]
+opt-level = 3

@@ -1,0 +1,199 @@
+//! The `.nova` project file: sources, the op graph and view settings.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::graph::Graph;
+
+/// Comment block written at the top of every project file.
+const HEADER: &str = "# seamsmith project\n";
+
+/// Everything a saved document holds.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, novafile::NovaSchema)]
+#[nova(name = "seamsmith-project", version = "1.0.0")]
+pub struct Project {
+    /// Source image paths, relative to the project file where possible.
+    #[nova(default = "[]")]
+    #[serde(default)]
+    pub sources: Vec<String>,
+    /// The op graph.
+    #[serde(default)]
+    pub graph: Graph,
+    /// How the preview was set up.
+    #[serde(default)]
+    pub view: View,
+}
+
+/// Preview settings saved with the project.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, novafile::NovaSchema)]
+#[serde(default)]
+pub struct View {
+    /// Repetitions per axis in the 2D preview, `1..=8`.
+    #[nova(default = "3")]
+    pub tiles: u32,
+    /// Show the stochastic shader instead of plain repetition.
+    #[nova(default = "false")]
+    pub stochastic: bool,
+    /// Texture repetitions across the stochastic preview plane.
+    #[nova(default = "6.0")]
+    pub stochastic_scale: f32,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            tiles: 3,
+            stochastic: false,
+            stochastic_scale: 6.0,
+        }
+    }
+}
+
+/// Failures reading or writing project files.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// File access failed.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    /// The text is not a valid project (syntax or schema), or could not be encoded.
+    #[error("{0}")]
+    Format(String),
+}
+
+impl Project {
+    /// Parse project text, checking it against the schema.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Format`] if the text is not NOVA or does not fit the project schema.
+    pub fn from_text(text: &str) -> Result<Self, Error> {
+        novafile::serde::from_str_with_schema(
+            text,
+            &<Self as novafile::NovaSchema>::novafile_schema(),
+        )
+        .map_err(|e| Error::Format(e.to_string()))
+    }
+
+    /// The project as NOVA text.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Format`] if encoding fails.
+    pub fn to_text(&self) -> Result<String, Error> {
+        let body = novafile::serde::to_string(self).map_err(|e| Error::Format(e.to_string()))?;
+        Ok(format!("{HEADER}{body}"))
+    }
+
+    /// Read and validate the project at `path`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Io`] if the file cannot be read, [`Error::Format`] if it is not a valid project.
+    pub fn load(path: &Path) -> Result<Self, Error> {
+        Self::from_text(&std::fs::read_to_string(path)?)
+    }
+
+    /// Write the project to `path`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Io`] if writing fails, [`Error::Format`] if encoding fails.
+    pub fn save(&self, path: &Path) -> Result<(), Error> {
+        std::fs::write(path, self.to_text()?)?;
+        Ok(())
+    }
+}
+
+/// `source` as stored in a project at `project`: relative to its directory if it lies inside.
+#[must_use]
+pub fn relative_source(project: &Path, source: &Path) -> String {
+    let base = project.parent().unwrap_or(Path::new(""));
+    source
+        .strip_prefix(base)
+        .unwrap_or(source)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The file a stored `source` entry names, resolved against the project at `project`.
+#[must_use]
+pub fn resolve_source(project: &Path, source: &str) -> PathBuf {
+    let path = Path::new(source);
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+
+    project.parent().unwrap_or(Path::new("")).join(path)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Projects round-trip through NOVA text.
+
+    use super::*;
+    use crate::ops::{Op, Quilt};
+
+    /// Every op kind and view setting survives save and load.
+    #[test]
+    fn round_trip() {
+        let mut graph = Graph::with_source(0);
+        let mut last = graph.output.unwrap();
+        for op in Op::catalogue() {
+            last = graph.chain_insert_after(last, op);
+        }
+
+        graph.get_mut(last).unwrap().bypass = true;
+        let _ = graph.chain_insert_after(
+            last,
+            Op::Quilt(Quilt {
+                seed: 42,
+                ..Quilt::default()
+            }),
+        );
+        let project = Project {
+            sources: vec!["bark.jpg".into()],
+            graph,
+            view: View {
+                tiles: 2,
+                stochastic: true,
+                stochastic_scale: 3.5,
+            },
+        };
+
+        let text = project.to_text().unwrap();
+        assert_eq!(Project::from_text(&text).unwrap(), project, "{text}");
+    }
+
+    /// Text that breaks the schema is rejected.
+    #[test]
+    fn rejects_wrong_types() {
+        let project = Project {
+            graph: Graph::with_source(0),
+            ..Project::default()
+        };
+        let text = project
+            .to_text()
+            .unwrap()
+            .replace("tiles: 3", "tiles: \"three\"");
+        assert!(Project::from_text(&text).is_err(), "{text}");
+    }
+
+    /// Relative paths resolve next to the project file.
+    #[test]
+    fn source_paths() {
+        let project = Path::new("/work/wood.nova");
+        assert_eq!(
+            relative_source(project, Path::new("/work/img/a.png")),
+            "img/a.png"
+        );
+        assert_eq!(
+            resolve_source(project, "img/a.png"),
+            PathBuf::from("/work/img/a.png")
+        );
+        assert_eq!(
+            resolve_source(project, "/abs/b.png"),
+            PathBuf::from("/abs/b.png")
+        );
+    }
+}

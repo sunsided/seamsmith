@@ -1,0 +1,18 @@
+[package]
+name = "seamsmith-core"
+description = "Image ops, op graph and project files of the seamsmith texture editor."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+image.workspace = true
+novafile.workspace = true
+rayon.workspace = true
+serde.workspace = true
+thiserror = "2"
+
+[lints]
+workspace = true
