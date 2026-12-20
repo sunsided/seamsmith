@@ -9,6 +9,9 @@ edition = "2024"
 rust-version = "1.95"
 license = "EUPL-1.2 OR MIT OR Apache-2.0"
 authors = ["Markus Mayer"]
+repository = "https://github.com/sunsided/seamsmith"
+keywords = ["texture", "seamless", "tileable", "texture-synthesis", "pbr"]
+categories = ["graphics", "game-development", "multimedia::images"]
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
