@@ -1,0 +1,30 @@
+# seamsmith project
+sources: [mossy_rock_diff_1k.jpg]
+graph:
+  nodes:
+    - id: 0
+      op: !Source
+        index: 0
+      inputs: []
+      bypass: false
+      position: null
+  output: 0
+  next_id: 1
+view:
+  mode: !Model
+  tiles: 3
+  stochastic_scale: 6.0
+  model:
+    shape: !UvSphere
+    projection: !Uv
+    repeat: 2.0
+    auto_rotate: true
+    moving_light: true
+material:
+  invert_height: false
+  bump: 3.0
+  roughness_bright: 0.35
+  roughness_dark: 0.9
+  metallic: 0.0
+  occlusion: 1.0
+  displacement: 0.05

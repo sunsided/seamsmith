@@ -1,0 +1,41 @@
+# seamsmith project
+sources: [rocky_trail_diff_1k.jpg]
+graph:
+  nodes:
+    - id: 0
+      op: !Source
+        index: 0
+      inputs: []
+      bypass: false
+      position: null
+    - id: 1
+      op: !Quilt
+        block: 192
+        overlap: 48
+        tiles: 0
+        tolerance: 0.1
+        candidates: 2000
+        seed: 7
+      inputs: [0]
+      bypass: false
+      position: null
+  output: 1
+  next_id: 2
+view:
+  mode: !Model
+  tiles: 3
+  stochastic_scale: 6.0
+  model:
+    shape: !Plane
+    projection: !Uv
+    repeat: 0.35
+    auto_rotate: true
+    moving_light: true
+material:
+  invert_height: false
+  bump: 3.0
+  roughness_bright: 0.35
+  roughness_dark: 0.9
+  metallic: 0.0
+  occlusion: 1.0
+  displacement: 0.04
