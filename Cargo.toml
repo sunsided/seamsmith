@@ -24,10 +24,8 @@ missing_docs_in_private_items = "warn"
 mod_module_files = "deny"
 
 [workspace.dependencies]
-seamsmith = { path = "crates/seamsmith" }
-# Tracks main: it carries renderer work (PBR, surface maps, scene views) newer than 0.19.1.
-# Cargo.lock pins the exact commit; `cargo update -p game-toolkit` moves it.
-game-toolkit = { git = "https://github.com/sunsided/game-toolkit", branch = "main", default-features = false, features = ["ui"] }
+seamsmith = { path = "crates/seamsmith", version = "0.1.0" }
+game-toolkit = { version = "0.20", default-features = false, features = ["ui"] }
 # Same egui as game-toolkit, named here to switch the emoji and icon fonts on explicitly.
 egui = { version = "0.38", features = ["default_fonts", "monochrome_emoji_fonts"] }
 egui-snarl = { version = "0.13", features = ["serde"] }

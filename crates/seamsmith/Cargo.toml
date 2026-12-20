@@ -9,6 +9,8 @@ repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
 authors.workspace = true
+# The integration tests load the repository's examples/, which the package does not carry.
+exclude = ["tests/"]
 
 [dependencies]
 image.workspace = true
