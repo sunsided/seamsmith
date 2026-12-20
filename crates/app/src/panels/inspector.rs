@@ -264,16 +264,31 @@ fn mix(ui: &mut egui::Ui, p: &mut Mix) -> bool {
     let f = row(
         ui,
         "Factor",
-        "Weight of input B",
+        "Weight of input B; by height, how far B's surface is raised",
         egui::Slider::new(&mut p.factor, 0.0..=1.0),
     );
-    let v = row(
+    let h = row(
         ui,
-        "Keep contrast",
-        "Variance-preserving blend instead of a washed-out average",
-        egui::Checkbox::without_text(&mut p.preserve_variance),
+        "By height",
+        "B shows where its surface stands above A's: moss in gaps, sand between stones",
+        egui::Checkbox::without_text(&mut p.by_height),
     );
-    f | v
+    let v = if p.by_height {
+        row(
+            ui,
+            "Softness",
+            "Height range of the transition",
+            egui::Slider::new(&mut p.softness, 0.0..=0.5),
+        )
+    } else {
+        row(
+            ui,
+            "Keep contrast",
+            "Variance-preserving blend instead of a washed-out average",
+            egui::Checkbox::without_text(&mut p.preserve_variance),
+        )
+    };
+    f | h | v
 }
 
 /// Which maps the sources bring along: those replace the derived ones, so the sliders for
