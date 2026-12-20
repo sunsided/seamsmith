@@ -19,6 +19,25 @@ pub const CARD: Color32 = Color32::from_rgb(0x1E, 0x22, 0x2A);
 /// Secondary text.
 pub const MUTED: Color32 = Color32::from_rgb(0x8A, 0x92, 0xA0);
 
+/// egui's fonts, with the monospace font as the proportional family's last fallback: only it
+/// has geometric shapes such as `●`, `◆` and `▦`, which otherwise draw as boxes.
+fn fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    let monospace = fonts
+        .families
+        .get(&FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
+    let proportional = fonts.families.entry(FontFamily::Proportional).or_default();
+    for name in monospace {
+        if !proportional.contains(&name) {
+            proportional.push(name);
+        }
+    }
+
+    fonts
+}
+
 /// Seam score colours: good, borderline, bad.
 pub const GOOD: Color32 = Color32::from_rgb(0x6F, 0xCF, 0x97);
 /// See [`GOOD`].
@@ -26,8 +45,9 @@ pub const FAIR: Color32 = Color32::from_rgb(0xF2, 0xC9, 0x4C);
 /// See [`GOOD`].
 pub const BAD: Color32 = Color32::from_rgb(0xEB, 0x57, 0x57);
 
-/// Install the palette, spacing and text sizes on `ctx`.
+/// Install the fonts, palette, spacing and text sizes on `ctx`.
 pub fn apply(ctx: &egui::Context) {
+    ctx.set_fonts(fonts());
     ctx.set_visuals(visuals());
     ctx.all_styles_mut(|style| {
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
@@ -100,5 +120,29 @@ pub fn score_colour(ratio: f32) -> Color32 {
         FAIR
     } else {
         BAD
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Font coverage of the UI's symbols.
+
+    use super::*;
+
+    /// Every symbol the panels draw has a glyph in the proportional font, so none shows as a
+    /// box. Keep this list in step with the panels.
+    #[test]
+    fn ui_symbols_have_glyphs() {
+        let ctx = egui::Context::default();
+        apply(&ctx);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+        output.textures_delta.clear();
+        let font = FontId::new(13.5, FontFamily::Proportional);
+        for c in "🗑⬇⬆○●➕◆🎲🔀🌐▦•—…".chars() {
+            assert!(
+                ctx.fonts_mut(|f| f.has_glyph(&font, c)),
+                "no glyph for {c:?}"
+            );
+        }
     }
 }
