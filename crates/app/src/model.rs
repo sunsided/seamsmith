@@ -14,6 +14,7 @@
 
 mod shapes;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use game_toolkit::prelude::{
@@ -292,13 +293,44 @@ fn lights(time: f32, moving_light: bool) -> Lights {
 
 /// Move each vertex along its normal by the height at its UV (bilinear, wrapped), centred so
 /// mid-height stays put. `amount` is relative to the model's radius.
+///
+/// Vertices that share a position (the copies along a UV seam, a cube edge or a pole) get
+/// the mean of their moves, so the surface stays closed where their UVs or normals differ.
 fn displace(geometry: &mut Geometry, height: &Image, amount: f32) {
-    for v in &mut geometry.vertices {
-        let offset = (sample_wrapped(height, v.uv) - 0.5) * amount;
+    let moves: Vec<[f32; 3]> = geometry
+        .vertices
+        .iter()
+        .map(|v| {
+            let offset = (sample_wrapped(height, v.uv) - 0.5) * amount;
+            v.normal.map(|n| n * offset)
+        })
+        .collect();
+
+    let mut shared: HashMap<[i32; 3], ([f32; 3], f32)> = HashMap::new();
+    for (v, m) in geometry.vertices.iter().zip(&moves) {
+        let (sum, count) = shared.entry(weld_key(v.pos)).or_default();
         for i in 0..3 {
-            v.pos[i] += v.normal[i] * offset;
+            sum[i] += m[i];
+        }
+
+        *count += 1.0;
+    }
+
+    for v in &mut geometry.vertices {
+        let (sum, count) = shared[&weld_key(v.pos)];
+        for i in 0..3 {
+            v.pos[i] += sum[i] / count;
         }
     }
+}
+
+/// `pos` rounded to a 10⁻⁴ grid: equal for copies of one vertex built by different formulas.
+fn weld_key(pos: [f32; 3]) -> [i32; 3] {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "model coordinates stay within ±10"
+    )]
+    pos.map(|c| (c * 1e4).round() as i32)
 }
 
 /// The red channel of `img` at `uv` (repetitions), bilinear and wrapped.
@@ -327,4 +359,39 @@ fn data_bytes(img: &Image) -> Vec<u8> {
         .copied()
         .map(quantize8)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    //! Displacement keeps the models closed.
+
+    use super::*;
+
+    /// Copies of a vertex along seams, edges and poles still meet after displacement, with
+    /// a height map that differs everywhere.
+    #[test]
+    fn displacement_keeps_seams_closed() {
+        let height = Image::from_fn(37, 23, |x, y| {
+            let v = f32::from(u8::try_from((x * 7919 + y * 104_729) % 97).unwrap()) / 96.0;
+            [v, v, v, 1.0]
+        });
+        for shape in [
+            Shape::UvSphere,
+            Shape::CubeSphere,
+            Shape::Cube,
+            Shape::Torus,
+            Shape::Cylinder,
+        ] {
+            let mut geometry = shapes::build(shape, 1.0);
+            let keys: Vec<[i32; 3]> = geometry.vertices.iter().map(|v| weld_key(v.pos)).collect();
+            displace(&mut geometry, &height, 0.2);
+
+            let mut first: HashMap<[i32; 3], [f32; 3]> = HashMap::new();
+            for (key, v) in keys.iter().zip(&geometry.vertices) {
+                let at = *first.entry(*key).or_insert(v.pos);
+                let gap = (0..3).map(|i| (at[i] - v.pos[i]).abs()).fold(0.0, f32::max);
+                assert!(gap < 1e-5, "{shape:?}: seam opened by {gap}");
+            }
+        }
+    }
 }
