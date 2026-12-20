@@ -29,14 +29,17 @@ task run -- photo.jpg
 
 ## Examples
 
-Twenty-four example projects over CC0 materials from Poly Haven and ambientCG, each with its maps and a project set
-up on a fitting model. Open them from **File → Examples**.
+Thirty-seven example projects over CC0 materials from Poly Haven and ambientCG, each
+with its maps and a project set up on a fitting model. Open them from **File → Examples**.
 
 - `examples/forest/`: bark on trunks, mossy stone on a boulder and a wall, moss on a ring,
   forest floors on the ground plane.
 - `examples/village/`: a brick tower, stone and block walls, barn planks, a rusty pipe
   (shipped metalness), a cobbled square.
 - `examples/coast/`: a dry boulder, a cliff face, rippled sand and river pebbles.
+- `examples/flora/`: material for plants: leaf-surface patches (oak, birch-like, ivy;
+  one per leaf, not tiling), cushion and sheet moss, pale bark, green stem, palm trunks,
+  and leaf litter, wet mud, bark chips and meadow soil.
 - `examples/graphs/`: node graphs over those textures: a cropped, non-tiling photo made
   tileable (delight, seam repair, quilt), two barks quilted and mixed, and moss and sand
   height-blended into cobbles and pebbles.
