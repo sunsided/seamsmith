@@ -14,8 +14,10 @@
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::PathBuf;
 
-use egui::{Color32, Pos2, RichText, Stroke};
+use egui::emath::TSTransform;
+use egui::{Color32, Pos2, Rect, RichText, Stroke};
 use egui_snarl::ui::{PinInfo, SnarlStyle, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use seamsmith_core::ops::SourceSlot;
@@ -26,10 +28,10 @@ use crate::document::Document;
 use crate::theme;
 
 /// Horizontal spacing of automatically placed nodes, in canvas units.
-const COLUMN: f32 = 220.0;
+const COLUMN: f32 = 300.0;
 
 /// Vertical spacing of automatically placed nodes.
-const ROW: f32 = 110.0;
+const ROW: f32 = 120.0;
 
 /// The canvas and its mapping to graph nodes.
 #[derive(Default)]
@@ -40,6 +42,14 @@ pub struct NodeEditor {
     structure: Option<u64>,
     /// Graph node to canvas node.
     lookup: HashMap<NodeId, egui_snarl::NodeId>,
+    /// The project file the canvas was last centred for; `None` before the first centring.
+    #[expect(
+        clippy::option_option,
+        reason = "never centred differs from centred for an untitled document"
+    )]
+    centred_for: Option<Option<PathBuf>>,
+    /// Screen area the canvas covered last frame; `None` before the first frame.
+    canvas: Option<Rect>,
 }
 
 impl NodeEditor {
@@ -49,6 +59,13 @@ impl NodeEditor {
 
         let shown = doc.shown_node();
         let names = source_names(doc);
+        let recentre = self
+            .canvas
+            .filter(|_| self.centred_for.as_ref() != Some(&doc.path));
+        if recentre.is_some() {
+            self.centred_for = Some(doc.path.clone());
+        }
+
         let mut viewer = Viewer {
             graph: &mut doc.project.graph,
             selected: &mut doc.selected,
@@ -57,11 +74,16 @@ impl NodeEditor {
             actions,
             edited: false,
             reselected: false,
+            pixels_per_point: ui.ctx().pixels_per_point(),
+            recentre,
         };
         SnarlWidget::new()
             .id_salt("graph")
             .style(style())
             .show(&mut self.snarl, &mut viewer, ui);
+        // The widget's own response spans the infinite canvas; the panel's used area is the
+        // part on screen.
+        self.canvas = Some(ui.min_rect());
 
         let (edited, reselected) = (viewer.edited, viewer.reselected);
         let moved = self.store_positions(&mut doc.project.graph);
@@ -138,6 +160,10 @@ fn style() -> SnarlStyle {
     style.pin_size = Some(9.0);
     style.wire_width = Some(2.0);
     style.collapsible = Some(false);
+    // The canvas layer is transformed after text is rasterised: zooming in past 1:1 would
+    // stretch the glyphs and blur them, so the canvas only zooms out.
+    style.min_scale = Some(0.35);
+    style.max_scale = Some(1.0);
     style.node_frame = Some(
         egui::Frame::new()
             .fill(theme::CARD)
@@ -147,6 +173,23 @@ fn style() -> SnarlStyle {
     );
     style.bg_frame = Some(egui::Frame::new().fill(theme::CANVAS));
     style
+}
+
+/// Centre of the canvas nodes' extent, allowing for the size of a card; the origin if there
+/// are none.
+fn nodes_centre(snarl: &Snarl<NodeId>) -> egui::Vec2 {
+    /// Rough size of a node card, in canvas units.
+    const CARD: egui::Vec2 = egui::vec2(240.0, 60.0);
+
+    let corners = snarl
+        .nodes_pos_ids()
+        .flat_map(|(_, pos, _)| [pos, pos + CARD]);
+    let extent = Rect::from_points(&corners.collect::<Vec<_>>());
+    if extent.is_finite() {
+        extent.center().to_vec2()
+    } else {
+        egui::Vec2::ZERO
+    }
 }
 
 /// Hash of every node's id and inputs.
@@ -225,6 +268,10 @@ struct Viewer<'a> {
     edited: bool,
     /// Only the selection changed.
     reselected: bool,
+    /// Physical pixels per point, for snapping the canvas to whole pixels.
+    pixels_per_point: f32,
+    /// The canvas area, when a newly opened document should be centred in it at 1:1.
+    recentre: Option<Rect>,
 }
 
 impl Viewer<'_> {
@@ -246,6 +293,21 @@ impl Viewer<'_> {
 }
 
 impl SnarlViewer<NodeId> for Viewer<'_> {
+    /// Pan only by whole physical pixels, so text at 1:1 lands on the pixel grid and stays
+    /// sharp.
+    ///
+    /// A newly opened document starts at 1:1, centred on its nodes: snarl's own first-frame
+    /// fit zooms out to leave a margin, which minifies the text.
+    fn current_transform(&mut self, to_global: &mut TSTransform, snarl: &mut Snarl<NodeId>) {
+        if let Some(area) = self.recentre.take() {
+            *to_global =
+                TSTransform::from_translation(area.center().to_vec2() - nodes_centre(snarl));
+        }
+
+        let ppp = self.pixels_per_point;
+        to_global.translation = (to_global.translation * ppp).round() / ppp;
+    }
+
     fn title(&mut self, node: &NodeId) -> String {
         self.graph
             .get(*node)
