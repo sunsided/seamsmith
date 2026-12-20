@@ -20,8 +20,8 @@ use egui::emath::TSTransform;
 use egui::{Color32, Pos2, Rect, RichText, Stroke};
 use egui_snarl::ui::{PinInfo, SnarlStyle, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
-use seamsmith_core::ops::SourceSlot;
-use seamsmith_core::{Graph, NodeId, Op};
+use seamsmith::ops::SourceSlot;
+use seamsmith::{Graph, NodeId, Op};
 
 use super::Action;
 use crate::document::Document;

@@ -1,14 +1,14 @@
 //! Headless run of every tiling op on one image: writes each result and a 2×2 repetition of
 //! it as PNGs, and prints seam scores and timings.
 //!
-//! `cargo run --release -p seamsmith-core --example tile -- photo.jpg out/`
+//! `cargo run --release -p seamsmith --example tile -- photo.jpg out/`
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use seamsmith_core::metrics::seam_score;
-use seamsmith_core::ops::{Delight, EdgeBlend, Offset, Quilt, SeamRepair};
-use seamsmith_core::{Image, Op, Texture};
+use seamsmith::metrics::seam_score;
+use seamsmith::ops::{Delight, EdgeBlend, Offset, Quilt, SeamRepair};
+use seamsmith::{Image, Op, Texture};
 
 /// Load the image, run each op chain, write the results.
 fn main() -> Result<(), Box<dyn std::error::Error>> {

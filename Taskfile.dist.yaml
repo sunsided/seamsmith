@@ -3,7 +3,7 @@ version: "3"
 tasks:
   run:
     desc: Run the editor (pass a file with `task run -- photo.jpg`)
-    cmd: cargo run -p seamsmith -- {{.CLI_ARGS}}
+    cmd: cargo run -p seamsmith-editor -- {{.CLI_ARGS}}
   test:
     desc: Run all tests
     cmd: cargo test --workspace
@@ -15,7 +15,7 @@ tasks:
     cmd: cargo fmt --all
   tile:
     desc: Headless run of every op on one image (`task tile -- photo.jpg out/`)
-    cmd: cargo run --release -p seamsmith-core --example tile -- {{.CLI_ARGS}}
+    cmd: cargo run --release -p seamsmith --example tile -- {{.CLI_ARGS}}
   ci:
     desc: Format check, lint and tests
     cmds:

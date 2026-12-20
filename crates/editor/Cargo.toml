@@ -1,5 +1,5 @@
 [package]
-name = "seamsmith"
+name = "seamsmith-editor"
 description = "A texture editor that makes photos tile, built on game-toolkit and egui."
 version.workspace = true
 edition.workspace = true
@@ -10,8 +10,14 @@ keywords.workspace = true
 categories.workspace = true
 authors.workspace = true
 
+# The command keeps the project's name; docs off, as they would land where the library's do.
+[[bin]]
+name = "seamsmith"
+path = "src/main.rs"
+doc = false
+
 [dependencies]
-seamsmith-core.workspace = true
+seamsmith.workspace = true
 game-toolkit.workspace = true
 egui.workspace = true
 egui-snarl.workspace = true

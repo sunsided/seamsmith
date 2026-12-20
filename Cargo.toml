@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/app"]
+members = ["crates/seamsmith", "crates/editor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -24,7 +24,7 @@ missing_docs_in_private_items = "warn"
 mod_module_files = "deny"
 
 [workspace.dependencies]
-seamsmith-core = { path = "crates/core" }
+seamsmith = { path = "crates/seamsmith" }
 # Tracks main: it carries renderer work (PBR, surface maps, scene views) newer than 0.19.1.
 # Cargo.lock pins the exact commit; `cargo update -p game-toolkit` moves it.
 game-toolkit = { git = "https://github.com/sunsided/game-toolkit", branch = "main", default-features = false, features = ["ui"] }
@@ -40,7 +40,7 @@ anyhow = "1"
 # Image ops are unusable unoptimised; keep debug builds fast enough to click through.
 [profile.dev.package."*"]
 opt-level = 3
-[profile.dev.package.seamsmith-core]
+[profile.dev.package.seamsmith]
 opt-level = 3
 
 # egui-snarl 0.13 and egui-scale 0.7 still target egui 0.37. These revisions are upstream plus

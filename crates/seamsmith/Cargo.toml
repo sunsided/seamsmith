@@ -1,6 +1,6 @@
 [package]
-name = "seamsmith-core"
-description = "Image ops, op graph and project files of the seamsmith texture editor."
+name = "seamsmith"
+description = "Make photos tile for shader sampling: quilting, graph-cut seam repair, stochastic tiling, material maps and the op graph of the seamsmith editor."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

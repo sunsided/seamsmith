@@ -5,7 +5,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use seamsmith_core::project::Shape;
+use seamsmith::project::Shape;
 
 /// One vertex: position, unit normal, texture coordinate.
 #[derive(Clone, Copy, Debug, PartialEq)]

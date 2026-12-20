@@ -3224,25 +3224,25 @@ dependencies = [
 name = "seamsmith"
 version = "0.1.0"
 dependencies = [
+ "image",
+ "novafile",
+ "rayon",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "seamsmith-editor"
+version = "0.1.0"
+dependencies = [
  "anyhow",
  "egui",
  "egui-snarl",
  "game-toolkit",
  "novafile",
  "rfd",
- "seamsmith-core",
+ "seamsmith",
  "serde",
-]
-
-[[package]]
-name = "seamsmith-core"
-version = "0.1.0"
-dependencies = [
- "image",
- "novafile",
- "rayon",
- "serde",
- "thiserror 2.0.21",
 ]
 
 [[package]]

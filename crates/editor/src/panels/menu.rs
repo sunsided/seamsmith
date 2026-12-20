@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use game_toolkit::prelude::egui::{self, RichText};
-use seamsmith_core::project::{PreviewMode, View};
+use seamsmith::project::{PreviewMode, View};
 
 use super::Action;
 use crate::document::Document;

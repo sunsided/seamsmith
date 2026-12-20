@@ -1,5 +1,6 @@
-//! Core of the seamsmith texture editor: linear-light images, the ops that make them tile,
-//! the op graph that chains them, and the project file that stores it.
+//! Make photos tile for shader sampling: linear-light images, the ops that make them tile,
+//! the op graph that chains them, and the project file that stores it. The seamsmith editor
+//! (`seamsmith-editor`) is built on it.
 //!
 //! Nothing in here touches the GPU or the UI, so all of it is unit tested headless.
 

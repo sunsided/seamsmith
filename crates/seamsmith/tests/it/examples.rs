@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use seamsmith_core::project::{Project, resolve_source};
-use seamsmith_core::{Channel, Texture};
+use seamsmith::project::{Project, resolve_source};
+use seamsmith::{Channel, Texture};
 
 /// Every `examples/<collection>/<name>/<name>.nova` in the repository.
 fn example_projects() -> Vec<PathBuf> {

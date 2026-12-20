@@ -9,10 +9,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use seamsmith_core::material::{self, Maps, MaterialSettings};
-use seamsmith_core::metrics::{SeamScore, seam_score};
-use seamsmith_core::stochastic::{self, Prepared};
-use seamsmith_core::{Evaluator, Graph, NodeId, Source, Texture};
+use seamsmith::material::{self, Maps, MaterialSettings};
+use seamsmith::metrics::{SeamScore, seam_score};
+use seamsmith::stochastic::{self, Prepared};
+use seamsmith::{Evaluator, Graph, NodeId, Source, Texture};
 
 /// One evaluation request.
 pub struct Job {

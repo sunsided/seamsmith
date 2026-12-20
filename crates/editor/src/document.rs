@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use seamsmith_core::project::{Project, relative_source, resolve_source};
-use seamsmith_core::{Graph, NodeId, Op, Source, Texture};
+use seamsmith::project::{Project, relative_source, resolve_source};
+use seamsmith::{Graph, NodeId, Op, Source, Texture};
 
 /// The project being edited plus what the UI derives from it.
 pub struct Document {

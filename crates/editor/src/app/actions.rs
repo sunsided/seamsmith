@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use game_toolkit::prelude::egui;
-use seamsmith_core::Op;
-use seamsmith_core::material;
-use seamsmith_core::ops::SourceSlot;
+use seamsmith::Op;
+use seamsmith::material;
+use seamsmith::ops::SourceSlot;
 
 use super::App;
 use crate::document::Document;
@@ -112,7 +112,7 @@ impl App {
             .ok_or_else(|| anyhow::anyhow!("nothing to export yet"))?;
         let prepared = match &self.result.prepared {
             Some(p) => Arc::clone(p),
-            None => Arc::new(seamsmith_core::stochastic::prepare(&texture.color)),
+            None => Arc::new(seamsmith::stochastic::prepare(&texture.color)),
         };
         let Some(dir) = rfd::FileDialog::new().pick_folder() else {
             return Ok(());

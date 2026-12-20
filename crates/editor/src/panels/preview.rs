@@ -2,8 +2,8 @@
 //! In stochastic mode the GPU view draws underneath and this panel adds only the overlays.
 
 use game_toolkit::prelude::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
-use seamsmith_core::metrics::SeamScore;
-use seamsmith_core::project::PreviewMode;
+use seamsmith::metrics::SeamScore;
+use seamsmith::project::PreviewMode;
 
 use crate::theme;
 

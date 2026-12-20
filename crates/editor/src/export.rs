@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use seamsmith_core::Image;
-use seamsmith_core::stochastic::{LUT_SIZE, Prepared, SIGMA};
+use seamsmith::Image;
+use seamsmith::stochastic::{LUT_SIZE, Prepared, SIGMA};
 use serde::Serialize;
 
 use crate::stochastic_view::WGSL;
@@ -81,7 +81,7 @@ fn write(path: &Path, text: &str) -> Result<()> {
 /// # Errors
 ///
 /// Fails if any file cannot be written.
-pub fn material_maps(dir: &Path, stem: &str, maps: &seamsmith_core::material::Maps) -> Result<()> {
+pub fn material_maps(dir: &Path, stem: &str, maps: &seamsmith::material::Maps) -> Result<()> {
     for (suffix, img) in [
         ("height", &maps.height),
         ("normal", &maps.normal),

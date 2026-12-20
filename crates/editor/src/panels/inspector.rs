@@ -1,10 +1,10 @@
 //! The right panel: parameters of the selected step, edited live.
 
 use game_toolkit::prelude::egui::{self, RichText};
-use seamsmith_core::Op;
-use seamsmith_core::material::MaterialSettings;
-use seamsmith_core::ops::{Delight, EdgeBlend, Mix, Offset, Quilt, SeamRepair};
-use seamsmith_core::project::{ModelView, PreviewMode, Projection, Shape};
+use seamsmith::Op;
+use seamsmith::material::MaterialSettings;
+use seamsmith::ops::{Delight, EdgeBlend, Mix, Offset, Quilt, SeamRepair};
+use seamsmith::project::{ModelView, PreviewMode, Projection, Shape};
 
 use super::{card, section};
 use crate::document::Document;
@@ -294,10 +294,10 @@ fn mix(ui: &mut egui::Ui, p: &mut Mix) -> bool {
 /// Which maps the sources bring along: those replace the derived ones, so the sliders for
 /// them stop applying (bump then scales the shipped normals).
 fn shipped_note(ui: &mut egui::Ui, doc: &Document) {
-    let shipped: Vec<&str> = seamsmith_core::Channel::ALL
+    let shipped: Vec<&str> = seamsmith::Channel::ALL
         .into_iter()
         .filter(|c| doc.sources.iter().any(|s| s.texture.maps.contains_key(c)))
-        .map(seamsmith_core::Channel::label)
+        .map(seamsmith::Channel::label)
         .collect();
     let text = if shipped.is_empty() {
         "All maps derived from the colour.".to_owned()

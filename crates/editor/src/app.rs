@@ -19,11 +19,11 @@ use std::time::Duration;
 
 use game_toolkit::prelude::egui;
 use game_toolkit::prelude::{Color, Context, Frame, Game, Result, Ui, winit};
-use seamsmith_core::material::Maps;
-use seamsmith_core::metrics::SeamScore;
-use seamsmith_core::project::PreviewMode;
-use seamsmith_core::stochastic::Prepared;
-use seamsmith_core::{Image, Texture};
+use seamsmith::material::Maps;
+use seamsmith::metrics::SeamScore;
+use seamsmith::project::PreviewMode;
+use seamsmith::stochastic::Prepared;
+use seamsmith::{Image, Texture};
 
 use crate::document::Document;
 use crate::model::{ModelScene, SceneParams};

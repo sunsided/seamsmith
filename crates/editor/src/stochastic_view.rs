@@ -4,9 +4,9 @@
 //! with the same WGSL the export bundle ships.
 
 use game_toolkit::prelude::{Graphics, Layer, Painter, wgpu};
-use seamsmith_core::Image;
-use seamsmith_core::image::{quantize8, to_u32};
-use seamsmith_core::stochastic::Prepared;
+use seamsmith::Image;
+use seamsmith::image::{quantize8, to_u32};
+use seamsmith::stochastic::Prepared;
 
 /// The shader, also written into the export bundle.
 pub const WGSL: &str = include_str!("shaders/stochastic.wgsl");

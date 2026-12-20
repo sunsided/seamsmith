@@ -1,7 +1,7 @@
 //! The left panel: the processing chain as a stack of step cards.
 
 use game_toolkit::prelude::egui::{self, RichText, Sense};
-use seamsmith_core::{NodeId, Op};
+use seamsmith::{NodeId, Op};
 
 use super::{card, section};
 use crate::document::Document;

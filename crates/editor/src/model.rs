@@ -22,10 +22,10 @@ use game_toolkit::prelude::{
     MeshInstance, MeshVertex, Painter, PointLight, TextureFilter, TextureId, TextureWrap,
     TonemapCurve, transform,
 };
-use seamsmith_core::Image;
-use seamsmith_core::image::{quantize8, to_u32};
-use seamsmith_core::material::{Maps, MaterialSettings};
-use seamsmith_core::project::{ModelView, Projection, Shape};
+use seamsmith::Image;
+use seamsmith::image::{quantize8, to_u32};
+use seamsmith::material::{Maps, MaterialSettings};
+use seamsmith::project::{ModelView, Projection, Shape};
 
 use shapes::Geometry;
 

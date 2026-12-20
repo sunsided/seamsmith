@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use game_toolkit::prelude::egui::{self, Key, KeyboardShortcut, Modifiers};
-use seamsmith_core::project::PreviewMode;
+use seamsmith::project::PreviewMode;
 
 use super::Output;
 use crate::document::Document;
