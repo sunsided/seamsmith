@@ -81,8 +81,10 @@ pub enum Projection {
 #[serde(default)]
 pub struct ModelView {
     /// The model.
+    #[serde(default)]
     pub shape: Shape,
     /// How the texture is laid onto the model.
+    #[serde(default)]
     pub projection: Projection,
     /// Texture repetitions across each UV axis of the model; triplanar, across each cube
     /// face's worth of the model.
@@ -113,6 +115,7 @@ impl Default for ModelView {
 #[serde(default)]
 pub struct View {
     /// What the centre shows.
+    #[serde(default)]
     pub mode: PreviewMode,
     /// Repetitions per axis in the tiled preview, `1..=8`.
     #[nova(default = "3")]
@@ -121,7 +124,12 @@ pub struct View {
     #[nova(default = "6.0")]
     pub stochastic_scale: f32,
     /// The 3D preview.
+    #[serde(default)]
     pub model: ModelView,
+    /// The v1 stochastic toggle, read from old files only and folded into [`Self::mode`]
+    /// by [`Project::from_text`].
+    #[serde(default, skip_serializing)]
+    pub stochastic: Option<bool>,
 }
 
 impl Default for View {
@@ -131,6 +139,7 @@ impl Default for View {
             tiles: 3,
             stochastic_scale: 6.0,
             model: ModelView::default(),
+            stochastic: None,
         }
     }
 }
@@ -153,11 +162,16 @@ impl Project {
     ///
     /// [`Error::Format`] if the text is not NOVA or does not fit the project schema.
     pub fn from_text(text: &str) -> Result<Self, Error> {
-        novafile::serde::from_str_with_schema(
+        let mut project: Self = novafile::serde::from_str_with_schema(
             text,
             &<Self as novafile::NovaSchema>::novafile_schema(),
         )
-        .map_err(|e| Error::Format(e.to_string()))
+        .map_err(|e| Error::Format(e.to_string()))?;
+        if project.view.stochastic.take() == Some(true) {
+            project.view.mode = PreviewMode::Stochastic;
+        }
+
+        Ok(project)
     }
 
     /// The project as NOVA text.
@@ -250,6 +264,7 @@ mod tests {
                     auto_rotate: false,
                     moving_light: true,
                 },
+                stochastic: None,
             },
             material: MaterialSettings {
                 bump: 5.5,
@@ -259,6 +274,41 @@ mod tests {
 
         let text = project.to_text().unwrap();
         assert_eq!(Project::from_text(&text).unwrap(), project, "{text}");
+    }
+
+    /// Projects written by earlier versions still load, taking defaults for what they lack:
+    /// here a v1 file, before preview modes, the 3D view, materials and node positions.
+    #[test]
+    fn loads_older_projects() {
+        let v1 = "\
+sources: [bark.jpg]
+graph:
+  nodes:
+    - id: 0
+      op: !Source
+        index: 0
+      inputs: []
+      bypass: false
+    - id: 1
+      op: !Offset
+        x: 0.5
+        y: 0.5
+      inputs: [0]
+      bypass: true
+  output: 1
+  next_id: 2
+view:
+  tiles: 2
+  stochastic: true
+  stochastic_scale: 4.0
+";
+        let project = Project::from_text(v1).expect("v1 project loads");
+        assert_eq!(project.graph.nodes.len(), 2);
+        assert_eq!(project.view.tiles, 2);
+        assert_eq!(project.view.mode, PreviewMode::Stochastic);
+        assert_eq!(project.view.stochastic, None);
+        assert_eq!(project.view.model, ModelView::default());
+        assert_eq!(project.material, MaterialSettings::default());
     }
 
     /// Text that breaks the schema is rejected.
