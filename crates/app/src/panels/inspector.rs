@@ -4,7 +4,7 @@ use game_toolkit::prelude::egui::{self, RichText};
 use seamsmith_core::Op;
 use seamsmith_core::material::MaterialSettings;
 use seamsmith_core::ops::{Delight, EdgeBlend, Mix, Offset, Quilt, SeamRepair};
-use seamsmith_core::project::{ModelView, PreviewMode, Shape};
+use seamsmith_core::project::{ModelView, PreviewMode, Projection, Shape};
 
 use super::{card, section};
 use crate::document::Document;
@@ -376,6 +376,15 @@ fn model(ui: &mut egui::Ui, view: &mut ModelView) -> bool {
                             .on_hover_text(tip);
                     }
                 });
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut view.projection, Projection::Uv, "UV")
+                    .on_hover_text("The model's own UVs: seams and poles show as in an asset");
+                ui.selectable_value(&mut view.projection, Projection::Triplanar, "Triplanar")
+                    .on_hover_text(
+                        "Projected along three axes and blended by the normal: no seams, \
+                         some ghosting where projections mix",
+                    );
+            });
             ui.checkbox(&mut view.auto_rotate, "Spin");
             ui.checkbox(&mut view.moving_light, "Orbiting lamp");
             ui.label(

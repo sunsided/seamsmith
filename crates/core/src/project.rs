@@ -63,13 +63,29 @@ pub enum Shape {
     Plane,
 }
 
+/// How the texture is laid onto the 3D model.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, novafile::NovaSchema,
+)]
+pub enum Projection {
+    /// The model's own UVs: shows the seams and poles a UV-mapped asset would have.
+    #[default]
+    Uv,
+    /// Projected along the model's three axes and blended by the normal: no seams, at the
+    /// cost of some ghosting where two projections mix.
+    Triplanar,
+}
+
 /// Settings of the 3D preview.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, novafile::NovaSchema)]
 #[serde(default)]
 pub struct ModelView {
     /// The model.
     pub shape: Shape,
-    /// Texture repetitions across each UV axis of the model.
+    /// How the texture is laid onto the model.
+    pub projection: Projection,
+    /// Texture repetitions across each UV axis of the model; triplanar, across each cube
+    /// face's worth of the model.
     #[nova(default = "1.0")]
     pub repeat: f32,
     /// Spin the model slowly.
@@ -84,6 +100,7 @@ impl Default for ModelView {
     fn default() -> Self {
         Self {
             shape: Shape::default(),
+            projection: Projection::default(),
             repeat: 1.0,
             auto_rotate: true,
             moving_light: true,
@@ -228,6 +245,7 @@ mod tests {
                 stochastic_scale: 3.5,
                 model: ModelView {
                     shape: Shape::Torus,
+                    projection: Projection::Triplanar,
                     repeat: 2.0,
                     auto_rotate: false,
                     moving_light: true,

@@ -25,9 +25,12 @@ use game_toolkit::prelude::{
 use seamsmith_core::Image;
 use seamsmith_core::image::{quantize8, to_u32};
 use seamsmith_core::material::{Maps, MaterialSettings};
-use seamsmith_core::project::{ModelView, Shape};
+use seamsmith_core::project::{ModelView, Projection, Shape};
 
 use shapes::Geometry;
+
+/// The triplanar material's shader.
+const TRIPLANAR_WGSL: &str = include_str!("shaders/triplanar.wgsl");
 
 /// Vertical field of view of the preview camera.
 const FOV_Y: f32 = 0.6;
@@ -74,8 +77,13 @@ struct MeshKey {
 
 /// Camera and spin state plus GPU resources.
 pub struct ModelScene {
-    /// The PBR material.
+    /// The toolkit's PBR material, for the model's own UVs.
     material: MaterialId,
+    /// The same, projected triplanar ([`TRIPLANAR_WGSL`]).
+    triplanar: MaterialId,
+    /// Tiles per cube face when projecting triplanar, `None` for UVs; from the last
+    /// [`Self::prepare_frame`].
+    triplanar_repeat: Option<f32>,
     /// Textures of the current result, `None` before the first.
     textures: Option<Textures>,
     /// Height map for displacement.
@@ -100,6 +108,12 @@ impl ModelScene {
         ctx.gfx.tonemap.curve = TonemapCurve::Agx;
         Self {
             material: ctx.gfx.create_material(&MaterialDesc::pbr()),
+            triplanar: ctx.gfx.create_material(
+                &MaterialDesc::new("seamsmith.triplanar", TRIPLANAR_WGSL)
+                    .with_surface_map()
+                    .with_vertex_reach(0.0),
+            ),
+            triplanar_repeat: None,
             textures: None,
             height: None,
             model: None,
@@ -170,6 +184,8 @@ impl ModelScene {
     pub fn prepare_frame(&mut self, ctx: &mut Context, scene: &SceneParams<'_>) {
         aim_camera(ctx, self, scene);
         ctx.gfx.lights = lights(self.clock, scene.view.moving_light);
+        self.triplanar_repeat =
+            (scene.view.projection == Projection::Triplanar).then_some(scene.view.repeat.max(0.01));
         if self.textures.is_some() {
             self.ensure_mesh(ctx, scene.view, scene.material);
         }
@@ -181,9 +197,17 @@ impl ModelScene {
             return;
         };
 
-        let instance =
+        let mut instance =
             MeshInstance::new(transform::rotation_y(self.spin), [1.0; 4]).with_pbr(1.0, 1.0);
-        painter.mesh_textured(model.mesh, instance, self.material, textures.albedo);
+        let material = match self.triplanar_repeat {
+            Some(repeat) => {
+                // The triplanar shader reads its tiling from the last param.
+                instance.params[3] = repeat;
+                self.triplanar
+            }
+            None => self.material,
+        };
+        painter.mesh_textured(model.mesh, instance, material, textures.albedo);
     }
 
     /// Rebuild the mesh when the shape, repeat, displacement or height map changed.
