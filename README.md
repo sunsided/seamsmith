@@ -22,10 +22,16 @@ task run -- photo.jpg
 
 ## Examples
 
-`examples/forest/` holds ten CC0 forest materials from Poly Haven and ambientCG, each with
-a project set up on a fitting model: bark on trunks, mossy stone on a boulder and a wall,
-moss on a ring, forest floors on the ground plane. Open them from **File → Examples**.
-Credits and licence: [`examples/forest/CREDITS.md`](examples/forest/CREDITS.md).
+Twenty CC0 materials from Poly Haven and ambientCG, each with its maps and a project set
+up on a fitting model. Open them from **File → Examples**.
+
+- `examples/forest/`: bark on trunks, mossy stone on a boulder and a wall, moss on a ring,
+  forest floors on the ground plane.
+- `examples/village/`: a brick tower, stone and block walls, barn planks, a rusty pipe
+  (shipped metalness), a cobbled square.
+- `examples/coast/`: a dry boulder, a cliff face, rippled sand and river pebbles.
+
+Credits and licence are in each folder's `CREDITS.md`.
 
 ## Checks
 
