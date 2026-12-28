@@ -352,7 +352,7 @@ fn material(ui: &mut egui::Ui, m: &mut MaterialSettings) -> bool {
                     changed |= row(
                         ui,
                         "Occlusion",
-                        "How dark low areas get",
+                        "How dark crevices and the feet of raised parts get",
                         egui::Slider::new(&mut m.occlusion, 0.0..=1.0),
                     );
                     changed |= row(
