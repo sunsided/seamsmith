@@ -20,7 +20,7 @@ use std::time::Duration;
 use game_toolkit::prelude::egui;
 use game_toolkit::prelude::{Color, Context, Frame, Game, Result, Ui, winit};
 use seamsmith::material::Maps;
-use seamsmith::metrics::SeamScore;
+use seamsmith::metrics::TextureSeams;
 use seamsmith::project::PreviewMode;
 use seamsmith::stochastic::Prepared;
 use seamsmith::{Image, Texture};
@@ -97,8 +97,8 @@ struct JobKey {
 struct Output {
     /// The shown texture.
     texture: Option<Arc<Texture>>,
-    /// Its seam score.
-    score: Option<SeamScore>,
+    /// Its seam scores.
+    score: Option<TextureSeams>,
     /// Its stochastic textures, if asked for.
     prepared: Option<Arc<Prepared>>,
     /// Its material maps, if asked for.

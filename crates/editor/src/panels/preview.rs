@@ -2,7 +2,7 @@
 //! In stochastic mode the GPU view draws underneath and this panel adds only the overlays.
 
 use game_toolkit::prelude::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
-use seamsmith::metrics::SeamScore;
+use seamsmith::metrics::{Edges, TextureSeams};
 use seamsmith::project::PreviewMode;
 
 use crate::theme;
@@ -60,8 +60,8 @@ pub struct Navigation {
 pub struct Shown {
     /// Size of the shown image in pixels.
     pub size: Option<(usize, usize)>,
-    /// Its seam score.
-    pub score: Option<SeamScore>,
+    /// Its seam scores.
+    pub score: Option<TextureSeams>,
     /// Repetitions per axis in tiled mode.
     pub tiles: u32,
     /// What the panel shows.
@@ -264,18 +264,33 @@ fn centred_text(painter: &egui::Painter, rect: Rect, text: &str, colour: Color32
     );
 }
 
-/// The seam score badge in the top-left corner.
-fn badge(ui: &egui::Ui, rect: Rect, score: SeamScore) {
-    let ratio = score.ratio();
+/// The seam score badge in the top-left corner: the colour, and below it the worst map.
+fn badge(ui: &egui::Ui, rect: Rect, seams: TextureSeams) {
     let at = rect.min + Vec2::splat(12.0);
-    egui::Area::new(ui.scope_id().with("badge_area")).order(egui::Order::Foreground).fixed_pos(at).show(ui.ctx(), |ui| {
-        super::card(false).fill(theme::PANEL.gamma_multiply(0.92)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("●").color(theme::score_colour(ratio)));
-                ui.label(RichText::new(format!("seam ×{ratio:.2}")).monospace());
-            })
-            .response
-            .on_hover_text("Mean change across the wrap edges relative to the mean change between neighbours elsewhere. 1.00 is invisible.");
+    egui::Area::new(ui.scope_id().with("badge_area"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at)
+        .show(ui.ctx(), |ui| {
+            super::card(false)
+                .fill(theme::PANEL.gamma_multiply(0.92))
+                .show(ui, |ui| {
+                    badge_row(ui, "seam", seams.color.ratio(), seams.color.edges);
+                    if let Some(map) = seams.worst_map {
+                        badge_row(ui, map.channel.label(), map.ratio(), map.score.edges);
+                    }
+                });
         });
-    });
+}
+
+/// One line of the badge: a coloured dot, `name` and its ratio at the worse pair of `edges`.
+fn badge_row(ui: &mut egui::Ui, name: &str, ratio: f32, edges: Edges) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("●").color(theme::score_colour(ratio)));
+        ui.label(RichText::new(format!("{name} ×{ratio:.2}")).monospace());
+    })
+    .response
+    .on_hover_text(format!(
+        "Mean change across the {} wrap edges, the worse pair, relative to the mean change between neighbours elsewhere. 1.00 is invisible. The second line is the map with the worst seam.",
+        edges.label()
+    ));
 }

@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use seamsmith::material::{self, Maps, MaterialSettings};
-use seamsmith::metrics::{SeamScore, seam_score};
+use seamsmith::metrics::{TextureSeams, texture_seams};
 use seamsmith::stochastic::{self, Prepared};
 use seamsmith::{Evaluator, Graph, NodeId, Source, Texture};
 
@@ -36,8 +36,8 @@ pub struct Outcome {
     pub generation: u64,
     /// The texture, or why there is none.
     pub texture: Result<Arc<Texture>, String>,
-    /// Seam score of its colour.
-    pub score: Option<SeamScore>,
+    /// Seam scores of its colour and maps.
+    pub score: Option<TextureSeams>,
     /// Stochastic textures, when the job asked for them.
     pub prepared: Option<Arc<Prepared>>,
     /// Material maps, when the job asked for them.
@@ -147,7 +147,7 @@ fn evaluate(caches: &mut Caches, job: &Job) -> Outcome {
         Err("an op panicked; see the terminal".into())
     });
 
-    let score = result.as_ref().ok().map(|t| seam_score(&t.color));
+    let score = result.as_ref().ok().map(|t| texture_seams(t));
     let image = result.as_ref().ok();
     let prepared = image
         .filter(|_| job.stochastic)
